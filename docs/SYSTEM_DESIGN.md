@@ -69,7 +69,19 @@ flowchart LR
     P --> DB[("SQLite file<br/>smart_inventory.db")]
 ```
 
-The code follows the same layering as the target; moving to production means swapping the `SI_DATABASE_URL` to Postgres, adding migrations (Alembic), and putting the service behind the gateway. No layer has to be rewritten.
+The code follows the same layering as the target. `docker compose up` already runs it against PostgreSQL with Alembic migrations, so moving to production is mainly putting the service behind the gateway. No layer has to be rewritten.
+
+### 2.3 Local Docker stack
+
+```mermaid
+flowchart LR
+    Dev["Developer browser<br/>localhost:8000"] --> API
+    subgraph compose["docker compose"]
+        API["api container<br/>entrypoint: alembic upgrade head<br/>then seed demo data (if empty)<br/>then uvicorn"] --> PG[("db container<br/>postgres:17<br/>volume db-data")]
+    end
+```
+
+The API waits for the database health check, applies migrations, loads demo data only when the database is empty (so restarts keep your changes), then starts. Demo data is deliberately **not** an Alembic migration: migrations must be safe to run in production, and demo rows must never reach a real database. Seeding is a separate, opt-in step (`SI_SEED_DEMO_DATA=true`).
 
 ---
 
@@ -176,7 +188,9 @@ The DMS remains the system of record for stock. A consumer subscribes to `Vehicl
 | **Python 3.11+ / FastAPI** | Type-hinted request/response models give validation and an OpenAPI contract for free, which is the client contract this challenge asks for. Fast to build, easy to read, mature ecosystem. |
 | **Pydantic v2** | Single source of truth for validation and the API schema; strict enums for action statuses. |
 | **SQLAlchemy 2.x** | Portable between SQLite (zero setup for reviewers) and PostgreSQL (production) with no code change. Typed ORM models. Queries are composed, not string-built, so no SQL injection surface. |
-| **SQLite (local) → PostgreSQL (prod)** | SQLite means `pip install` then run, nothing else. Postgres in production for concurrency, read replicas and managed backups. Queries avoid dialect-specific date maths (age is converted to date bounds in Python) so they run unchanged on both. |
+| **Alembic** | Versioned schema migrations. A test checks the migrations produce exactly the schema the ORM models describe, so the two cannot drift. |
+| **Docker Compose** | One command starts PostgreSQL and the API with migrated schema and demo data, matching production more closely than SQLite. |
+| **SQLite (local) → PostgreSQL (Docker, prod)** | SQLite means `pip install` then run, nothing else. Postgres in production for concurrency, read replicas and managed backups. Queries avoid dialect-specific date maths (age is converted to date bounds in Python) so they run unchanged on both. |
 | **prometheus-client** | De facto standard metrics format; scraped by Prometheus, Grafana Agent, Datadog, etc. |
 | **pytest + FastAPI TestClient** | Fast in-process API tests against a real (temporary) SQLite database, not mocks, so SQL is exercised too. |
 | **Ruff** | Lint and format in one fast tool. |

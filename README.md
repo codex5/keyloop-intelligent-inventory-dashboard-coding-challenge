@@ -12,9 +12,30 @@ A backend service that gives dealership managers a real-time view of their vehic
 
 ---
 
-## Quick start
+## Quick start with Docker (recommended)
 
-Requires **Python 3.11 or newer**.
+Requires Docker Desktop (or any Docker Engine with Compose v2).
+
+```bash
+docker compose up --build        # or: make up
+```
+
+This starts PostgreSQL and the API, applies the database migrations, loads demo data (2 dealerships, 120 vehicles, some with actions), and serves everything at **http://localhost:8000**. Restarting keeps your data; demo data is only loaded into an empty database.
+
+| Command | What it does |
+|---|---|
+| `make up` | Build and start in the background |
+| `make logs` | Follow the API's JSON logs |
+| `make seed` | Wipe and reload demo data in the running stack |
+| `make psql` | SQL shell on the database |
+| `make down` | Stop, keep data |
+| `make reset` | Delete the database volume and start fresh |
+
+Ports can be changed with `API_PORT=8080 DB_PORT=5433 docker compose up`. The database credentials in `docker-compose.yml` are for local development only.
+
+## Quick start without Docker
+
+Requires **Python 3.11 or newer**. Uses a local SQLite file; the schema is created automatically.
 
 ```bash
 python3 -m venv .venv
@@ -51,12 +72,30 @@ Environment variables (or a `.env` file):
 | `SI_DATABASE_URL` | `sqlite:///./smart_inventory.db` | Any SQLAlchemy URL. For Postgres: `postgresql+psycopg://user:pass@host/db` (and `pip install psycopg[binary]`). |
 | `SI_AGING_THRESHOLD_DAYS` | `90` | Vehicles in stock for more than this many days are aging. |
 | `SI_LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
+| `SI_AUTO_CREATE_SCHEMA` | `true` | Create tables on start-up. Docker sets `false` because Alembic owns the schema. |
+| `SI_SEED_DEMO_DATA` | `false` | Docker entrypoint only: load demo data on start if the database is empty. |
+
+### Database migrations
+
+```bash
+alembic upgrade head                                  # apply
+alembic revision --autogenerate -m "describe change"  # after changing app/models.py
+```
+
+`tests/test_migrations.py` fails if the migrations and the models ever disagree.
 
 ## Tests
 
 ```bash
-pytest            # 39 tests, ~1 s
+pytest            # 40 tests, ~1 s, against a throwaway SQLite file
 ruff check . && ruff format --check .
+```
+
+To run the same suite against PostgreSQL (for example the Docker database):
+
+```bash
+docker compose exec db psql -U smart_inventory -c "CREATE DATABASE smart_inventory_test"
+SI_TEST_DATABASE_URL=postgresql+psycopg://smart_inventory:smart_inventory@localhost:5432/smart_inventory_test pytest
 ```
 
 The tests run the real app against a temporary SQLite file (no mocked database), with "today" pinned to a fixed date so aging results are deterministic.
@@ -67,6 +106,7 @@ The tests run the real app against a temporary SQLite file (no mocked database),
 | `tests/test_vehicles_api.py` | Requirement 1 and 2: dealership scoping, make/model/age filters, aging filter and endpoint, sold vehicles hidden, sorting, pagination, validation, facets. |
 | `tests/test_actions_api.py` | Requirement 3: logging and persisting actions, history order, latest action is current, 409 for non-aging or sold vehicles, 404 across dealerships, payload validation, filtering by action, summary numbers. |
 | `tests/test_observability.py` | Request ids, readiness, metrics labelled by route template, published OpenAPI contract. |
+| `tests/test_migrations.py` | Alembic migrations upgrade and downgrade cleanly and match the ORM models exactly. |
 
 ## API overview
 
@@ -100,6 +140,9 @@ app/
   observability.py     JSON logs, request ids, Prometheus metrics
   seed.py              Deterministic demo data
   static/index.html    Stubbed frontend (demo harness)
+migrations/            Alembic migrations (schema history)
+docker/entrypoint.sh   Container start-up: migrate, seed if empty, run
+Dockerfile, docker-compose.yml, Makefile
 docs/
   SYSTEM_DESIGN.md     System design document
   openapi.json         Exported API contract
@@ -132,6 +175,7 @@ The work was delegated to an AI coding agent (Claude, running in Claude Code) as
 * **Mutation checks on the tests.** To prove the tests actually guard the rules, the aging rule was deliberately broken (`>` changed to `>=`): 4 tests failed. The "no action yet" filter was deliberately inverted: its test failed. Both were reverted and the suite went green again. This caught nothing wrong in the code but proved the tests were not vacuous.
 * **Bug found by inspecting real output.** Running the seeded server showed action timestamps read back from SQLite without a time zone (`2026-12-08T08:32:59`), while fresh ones had `Z`. The tests had passed, because they never read a timestamp back from the database. Fix: a `UTCDateTime` column type that always returns UTC-aware values, plus a regression test.
 * **Lint as a second reviewer.** Ruff flagged outdated FastAPI dependency style and unused variables; these were fixed rather than suppressed.
+* **Docker stack verified end to end.** Built the image, started the stack from an empty volume, confirmed migrations ran and 120 vehicles loaded, ran the cURL tour against PostgreSQL, restarted to confirm demo data is not loaded twice, and ran the full test suite against PostgreSQL as well as SQLite. A schema-drift test was checked by deliberately adding an index to the model: the test failed as intended. The seed script was also found printing the database password in logs, which was masked.
 * **Visual check.** The demo page was rendered in a headless browser and the screenshot reviewed (`docs/dashboard-harness.png`).
 * **Docs checked against code.** Every endpoint, index and metric named in the design document was checked to exist in the code.
 

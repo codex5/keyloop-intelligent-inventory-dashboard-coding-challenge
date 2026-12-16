@@ -1,14 +1,16 @@
 """Load deterministic demo data: two dealerships with stock spread from 0 to ~240 days old.
 
-python -m app.seed            # adds data if the database is empty
-python -m app.seed --reset    # drops and recreates all tables first
+python -m app.seed            # adds data only if the database is empty (safe to re-run)
+python -m app.seed --reset    # deletes all rows first, then reseeds
+
+The schema must exist first: `alembic upgrade head` (or, on SQLite, let it be auto-created).
 """
 
 import argparse
 import random
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, inspect, make_url, select
 
 from app import clock
 from app.config import get_settings
@@ -34,14 +36,20 @@ def _vin(rng: random.Random) -> str:
 def seed(reset: bool = False, vehicles_per_dealer: int = 60) -> None:
     settings = get_settings()
     engine = make_engine(settings.database_url)
-    if reset:
-        Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    if not inspect(engine).has_table("vehicles"):
+        if settings.auto_create_schema:
+            Base.metadata.create_all(engine)
+        else:
+            raise SystemExit("Schema missing: run `alembic upgrade head` first.")
     factory = make_session_factory(engine)
     rng = random.Random(42)
     today = clock.today()
 
     with factory() as s:
+        if reset:
+            for table in (VehicleAction, Vehicle, Dealership):
+                s.execute(delete(table))
+            s.commit()
         if s.scalar(select(func.count()).select_from(Dealership)):
             print("Database already has data; use --reset to start again.")
             return
@@ -83,7 +91,8 @@ def seed(reset: bool = False, vehicles_per_dealer: int = 60) -> None:
                         )
                     )
         s.commit()
-    print(f"Seeded 2 dealerships x {vehicles_per_dealer} vehicles into {settings.database_url}")
+    safe_url = make_url(settings.database_url).render_as_string(hide_password=True)
+    print(f"Seeded 2 dealerships x {vehicles_per_dealer} vehicles into {safe_url}")
 
 
 if __name__ == "__main__":

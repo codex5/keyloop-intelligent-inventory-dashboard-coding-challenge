@@ -28,8 +28,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # For the challenge the schema is created on start-up; production would use Alembic.
-        Base.metadata.create_all(engine)
+        # Local SQLite convenience. In Docker/production Alembic owns the schema
+        # (SI_AUTO_CREATE_SCHEMA=false; `alembic upgrade head` runs before the app starts).
+        if settings.auto_create_schema:
+            Base.metadata.create_all(engine)
         log.info("startup", extra={"aging_threshold_days": settings.aging_threshold_days})
         yield
         engine.dispose()

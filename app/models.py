@@ -44,7 +44,7 @@ class Vehicle(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    dealership_id: Mapped[int] = mapped_column(ForeignKey("dealerships.id"), index=True)
+    dealership_id: Mapped[int] = mapped_column(ForeignKey("dealerships.id"))
     vin: Mapped[str] = mapped_column(String(17), unique=True)
     make: Mapped[str] = mapped_column(String(60))
     model: Mapped[str] = mapped_column(String(60))

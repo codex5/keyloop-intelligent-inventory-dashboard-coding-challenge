@@ -1,0 +1,39 @@
+# Local development stack: PostgreSQL + Smart Inventory API with demo data.
+#   docker compose up --build      -> http://localhost:8000
+#   docker compose down -v         -> stop and delete the database volume
+name: smart-inventory
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: smart_inventory
+      POSTGRES_USER: smart_inventory
+      POSTGRES_PASSWORD: smart_inventory   # local development only
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smart_inventory -d smart_inventory"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SI_DATABASE_URL: postgresql+psycopg://smart_inventory:smart_inventory@db:5432/smart_inventory
+      SI_AUTO_CREATE_SCHEMA: "false"      # Alembic owns the schema
+      SI_SEED_DEMO_DATA: "true"           # load demo data on first start
+      SI_AGING_THRESHOLD_DAYS: "90"
+      SI_LOG_LEVEL: INFO
+    ports:
+      - "${API_PORT:-8000}:8000"
+    restart: unless-stopped
+
+volumes:
+  db-data:
