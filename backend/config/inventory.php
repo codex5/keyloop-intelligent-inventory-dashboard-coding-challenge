@@ -14,4 +14,26 @@ return [
     // Password the demo seeder gives the demo users. Local demo data only.
     'demo_password' => env('DEMO_PASSWORD', 'demo-password-123'),
     'demo_vehicles_per_dealer' => (int) env('DEMO_VEHICLES_PER_DEALER', 60),
+
+    // Prometheus metrics. "redis" shares counters between API replicas (Docker);
+    // "memory" keeps them per process (tests, `php artisan serve`).
+    'metrics' => [
+        'store' => env('METRICS_STORE', 'memory'),
+        'redis_key' => 'smart-inventory:metrics',
+    ],
+
+    // OpenTelemetry tracing: spans are exported over OTLP/HTTP when an endpoint is set.
+    'tracing' => [
+        'otlp_endpoint' => env('OTEL_EXPORTER_OTLP_ENDPOINT'),   // e.g. http://jaeger:4318
+        'service_name' => env('OTEL_SERVICE_NAME', 'smart-inventory-api'),
+    ],
+
+    // Stock import from the dealer management system (DMS).
+    'dms' => [
+        'base_url' => env('DMS_BASE_URL'),             // e.g. http://dms:8090
+        'timeout_seconds' => (int) env('DMS_TIMEOUT_SECONDS', 10),
+    ],
+
+    // Where scheduled runs write their output (Docker: /proc/1/fd/1, the container log).
+    'schedule_output' => env('SCHEDULE_OUTPUT'),
 ];

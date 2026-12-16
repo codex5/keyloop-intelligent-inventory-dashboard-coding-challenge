@@ -91,6 +91,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" $base/api/v1/auth/logout)" = 204
       - name: API test cases (cURL tour)
         run: ./scripts/curl-examples.sh http://localhost:8080
+      - name: Every node of the stack (load balancer, replicas, replication, Redis, DMS import, Prometheus, Grafana, Jaeger)
+        run: ./scripts/check-stack.sh
       - name: Logs on failure
         if: failure()
         run: docker compose logs

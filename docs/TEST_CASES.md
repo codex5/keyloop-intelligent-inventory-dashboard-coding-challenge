@@ -4,12 +4,13 @@ How this stack is tested, every test case, and a screen recording of each run. A
 
 | Level | What | How to run | Recording |
 |---|---|---|---|
-| Unit + feature (backend) | 53 PHPUnit tests: aging rules, inventory API, actions API, login and access | `cd backend && php artisan test` | [automated-tests.mp4](videos/automated-tests.mp4) |
+| Unit + feature (backend) | 69 PHPUnit tests: aging rules, inventory API, actions API, login and access, DMS import, metrics and tracing | `cd backend && php artisan test` | [automated-tests.mp4](videos/automated-tests.mp4) |
 | Component (frontend) | 16 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
 | API (black box) | 15 cURL test cases against the running stack | `./scripts/curl-examples.sh` | [api-test-cases.mp4](videos/api-test-cases.mp4) |
+| Stack (every Docker node) | 12 checks: web, load balancer over 2 API replicas, synchronous replica, Redis, DMS import, Prometheus, Grafana, Jaeger | `./scripts/check-stack.sh` | [stack-check.mp4](videos/stack-check.mp4) |
 | UI (end to end) | 7 user journeys driven in Chrome, each with an asserted result | `node scripts/record-ui-test-cases.js` | [videos/ui/](videos/ui/), one video per case |
 
-All 53 + 16 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, and all 7 UI cases pass.
+All 69 + 16 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
 
 ---
 
@@ -79,6 +80,32 @@ Video: [videos/automated-tests.mp4](videos/automated-tests.mp4) (Pint style chec
 | Logout revokes only that token | Other sessions of the same user keep working |
 | Group admin sees every dealership; manager sees only their dealership | Role-based access, 404 for the others |
 
+### Stock import from the dealer system (`tests/Feature/DmsImportTest.php`)
+
+| Test | Checks |
+|---|---|
+| New vehicles are created for the right dealership | Feed per dealership, upsert by VIN |
+| Running twice changes nothing the second time | Import is idempotent ("unchanged") |
+| Changes and sales are applied by VIN | Price and status updates; sold vehicles marked sold |
+| Vehicles missing from the feed are left alone | A partial feed never deletes stock |
+| A VIN owned by another dealership is not moved | Skipped and counted |
+| Invalid records are skipped and the rest imported | Bad VIN, missing fields |
+| DMS outage fails the run and is counted | Command exits with failure, `dms_import_runs_total{result="failure"}` |
+| Without a DMS configured nothing happens | Warns and succeeds |
+
+### Metrics, tracing and read/write split (`tests/Feature/ObservabilityTest.php`)
+
+| Test | Checks |
+|---|---|
+| Metrics endpoint is public and in Prometheus format | `text/plain; version=0.0.4` |
+| Requests are counted by route template, not raw path | No label per vehicle id |
+| Business gauges report aging stock per dealership | In stock, aging, aging without action |
+| Logins and logged actions are counted | By result and by status |
+| Responses say which replica served them | `X-Served-By` header |
+| A request produces a server span with SQL child spans | Continues an incoming `traceparent`; query spans carry the DB host |
+| Health and metrics are not traced | No noise from probes and scrapes |
+| Reads can go to a replica and writes to the primary | `read` / `write` hosts and `sticky` |
+
 ### Frontend (`frontend/tests/`)
 
 | Test | Checks |
@@ -117,7 +144,28 @@ Video: [videos/api-test-cases.mp4](videos/api-test-cases.mp4). Script: [`scripts
 
 ---
 
-## 3. UI test cases (end to end)
+## 3. Stack check (every Docker node)
+
+Video: [videos/stack-check.mp4](videos/stack-check.mp4). Script: [`scripts/check-stack.sh`](../scripts/check-stack.sh), run after `docker compose up --build -d --wait`. It prints PASS or FAIL per check and exits with 1 if any fails.
+
+| ID | Check | Result |
+|---|---|---|
+| STK-01 | The SPA is served on :8080 | Pass |
+| STK-02 | Requests through the load balancer are answered by 2 different API replicas (`X-Served-By`) | Pass |
+| STK-03 | The replica is streaming and synchronous (`pg_stat_replication`) | Pass |
+| STK-04 | The replica is read-only (in recovery) | Pass |
+| STK-05 | An action logged through the API is on the primary and already on the replica | Pass |
+| STK-06 | Redis answers | Pass |
+| STK-07 | The mock DMS serves a feed and the scheduler has imported its vehicles | Pass |
+| STK-08 | Prometheus scrapes the API and holds the aging stock gauge | Pass |
+| STK-09 | Grafana has the "Smart Inventory" dashboard | Pass |
+| STK-10 | Jaeger has traces with reads on `db-replica` and writes on `db-primary` | Pass |
+
+Screenshots: [Grafana dashboard](screenshots/grafana.png), [Jaeger trace](screenshots/jaeger.png).
+
+---
+
+## 4. UI test cases (end to end)
 
 Each case runs in Chrome against the Docker stack and checks its expected result in the page; the caption bar in the video shows each step and turns green when the check passes. Script: [`scripts/record-ui-test-cases.js`](../scripts/record-ui-test-cases.js).
 

@@ -97,6 +97,13 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Reads (SELECT) go to the read replica when DB_READ_HOST is set; writes and
+            // everything inside a transaction go to the primary. "sticky" sends the rest of
+            // a request's reads to the primary once it has written, so a request always
+            // sees its own changes.
+            'read' => ['host' => [env('DB_READ_HOST', env('DB_HOST', '127.0.0.1'))]],
+            'write' => ['host' => [env('DB_HOST', '127.0.0.1')]],
+            'sticky' => true,
         ],
 
         'sqlsrv' => [

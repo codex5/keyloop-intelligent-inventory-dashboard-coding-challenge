@@ -38,17 +38,43 @@ flowchart LR
 
 The API keeps no session state (tokens live in the database), so any number of API replicas can run behind the load balancer. The SPA is static files and can be served from a CDN.
 
-### 2.2 What is built for this challenge
+### 2.2 What is built (Docker Compose)
+
+`docker compose up --build` runs every node of the target architecture on one machine (12 containers plus a one-off migration job):
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|:8080| W["web: nginx<br/>Vue SPA (built by Vite)"]
-  W -->|/api, /health proxied| A["api: Laravel 13<br/>nginx + PHP-FPM :8080"]
-  A --> D[("db: PostgreSQL 17<br/>volume: db-data")]
-  C[curl / scripts] -->|:8081| A
+  U[Browser] -->|:8080| W["web<br/>nginx + Vue SPA"]
+  C[curl / scripts] -->|:8088| LB
+  W -->|/api, /health| LB["lb<br/>nginx load balancer"]
+  LB --> A1["api replica 1<br/>Laravel 13, nginx + PHP-FPM"]
+  LB --> A2["api replica 2<br/>Laravel 13, nginx + PHP-FPM"]
+  A1 & A2 -->|writes| P[("db-primary<br/>PostgreSQL 17")]
+  A1 & A2 -.->|reads| R[("db-replica<br/>hot standby")]
+  P ==>|streaming replication, synchronous| R
+  A1 & A2 --> RD[("redis<br/>cache + shared metrics")]
+  M["migrate<br/>one-off job"] -->|migrations + seed| P
+  S["scheduler<br/>schedule:work"] -->|every minute: inventory:import-dms| DMS["dms<br/>mock dealer system :8090"]
+  S -->|upsert by VIN| P
+  PR["prometheus :9090"] -->|scrape /metrics| LB
+  G["grafana :3300"] --> PR
+  G --> J
+  A1 & A2 -->|OTLP traces| J["jaeger :16686"]
 ```
 
-`docker compose up --build` starts all three. On start the API container runs the migrations, loads demo data if the database is empty, and caches configuration and routes. Health checks gate start-up order: the API waits for a healthy database, the web container waits for a healthy API.
+| Target node (2.1) | Container | Host port |
+|---|---|---|
+| Static hosting / CDN | `web` (nginx serving the built SPA, proxying `/api` and `/health` to `lb`) | 8080 |
+| Load balancer | `lb` (nginx, round robin over every `api` container found by Docker DNS, rate limit 20 req/s per IP, `X-Upstream` response header) | 8088 |
+| Laravel API x N | `api` with `deploy.replicas: 2`; `docker compose up --scale api=3` adds more. `X-Served-By` shows which replica answered | none (only via `lb`) |
+| PostgreSQL primary | `db-primary` | 5433 |
+| Read replica | `db-replica` (cloned with `pg_basebackup`, replication slot `replica_1`, hot standby) | none |
+| Cache | `redis` (Laravel cache, and the metric counters shared by all replicas) | none |
+| Scheduled import job | `scheduler` (same image as the API, runs `php artisan schedule:work`) | none |
+| Dealer management system | `dms` (small PHP mock that produces a changing stock feed) | 8090 |
+| Observability platform | `prometheus`, `grafana` (dashboard provisioned), `jaeger` (OpenTelemetry traces) | 9090, 3300, 16686 |
+
+Start-up order is driven by health checks: `db-primary` healthy, then `db-replica` and `redis`; then `migrate` runs migrations and seeds demo data once and exits; only after it succeeds do the `api` replicas and the `scheduler` start; `lb` waits for healthy API replicas and `web` waits for `lb`. `scripts/check-stack.sh` checks every node end to end (see the README).
 
 ---
 
@@ -67,7 +93,15 @@ flowchart LR
 | **Models** (`app/Models`) | Eloquent models; `Vehicle::currentAction()` is a `hasOne ... ofMany` that picks the newest action in one query. |
 | **RequestContext middleware** | Request id (taken from `X-Request-ID` or generated), added to every log line and the response, plus one access log line per request. |
 | **Error rendering** (`bootstrap/app.php`) | Every API error is `application/problem+json` with `type`, `title`, `status`, `detail` and `request_id`; 401 carries `WWW-Authenticate: Bearer`. |
-| **PostgreSQL** | System of record; schema owned by Laravel migrations. |
+| **PostgreSQL primary** | System of record; schema owned by Laravel migrations. All writes go here. |
+| **PostgreSQL read replica** | Streaming replica used for reads. Laravel's `read` / `write` connection split sends `SELECT` to the replica and everything else to the primary; `sticky` keeps reads after a write in the same request on the primary. Replication is synchronous (`remote_apply`), so a read on the replica always sees a committed write. |
+| **Load balancer** (`docker/lb/nginx.conf`) | Spreads requests over the API replicas, re-resolves Docker DNS so scaled replicas join automatically, retries the next replica on a connection error, limits request rate. |
+| **migrate job** | Runs `migrate --force` and the seeder once per `docker compose up`, so replicas never race on migrations. |
+| **Redis** | Shared cache and the store for metric counters, so `/metrics` gives the same totals whichever replica answers. |
+| **DmsImporter + `inventory:import-dms`** (`app/Services/DmsImporter.php`) | Pulls each dealership's stock feed, validates every record, upserts by VIN in a transaction, marks vehicles sold, skips bad records and VINs owned by another dealership, and returns created / updated / sold / unchanged / skipped counts. The scheduler runs it every minute without overlap. |
+| **Mock DMS** (`dms-mock/index.php`) | Stands in for the dealer management system: a deterministic feed where a few vehicles arrive every couple of minutes and some are later sold. |
+| **Metrics** (`app/Support/Metrics.php`) | Counters and histograms in Prometheus text format, served at `/metrics` with live business gauges. |
+| **Tracing** (`app/Support/Tracing.php`) | OpenTelemetry SDK: one server span per request (continuing an incoming `traceparent`) and a child span per SQL query tagged with the database host (primary or replica), exported over OTLP to Jaeger. |
 | **Seeder** | Deterministic demo data (fixed random seed) so the demo looks the same every time. |
 
 ### 3.1 Data model
@@ -177,9 +211,23 @@ sequenceDiagram
   B->>A: reload summary and list
 ```
 
-### 4.4 Stock ingestion (production, not built)
+### 4.4 Stock ingestion from the dealer system
 
-In production, stock would come from the dealer management system: a scheduled Laravel job (or a queue consumer for change events) would upsert vehicles by VIN and mark vehicles sold. The demo uses the seeder instead.
+```mermaid
+sequenceDiagram
+  participant S as scheduler
+  participant D as DMS (mock)
+  participant P as db-primary
+  participant R as db-replica
+  S->>D: GET /dealers/{id}/stock (each dealership)
+  D-->>S: stock records
+  S->>S: validate each record, skip invalid ones
+  S->>P: transaction, lock rows by VIN, insert or update, mark sold
+  P-->>R: stream changes (synchronous)
+  S->>S: log counts and update dms_import metrics
+```
+
+The import is idempotent: running it twice with the same feed changes nothing the second time ("unchanged"). A failure for one dealership is logged and counted, and the next run tries again. Run it by hand with `docker compose exec scheduler php artisan inventory:import-dms`.
 
 ---
 
@@ -194,15 +242,19 @@ In production, stock would come from the dealer management system: a scheduled L
 | **nginx** | Serves the SPA and proxies the API from one origin, so no CORS configuration is needed. |
 | **serversideup/php image** | Production-ready nginx + PHP-FPM image with the PostgreSQL driver, health-check friendly and running as a non-root user. |
 | **PHPUnit, Vitest, Pint** | Standard test runners for each side; Pint enforces Laravel code style. |
-| **Docker Compose** | One command to run the whole system with seeded data. |
-
+| **nginx load balancer** | Same software as the web tier, so one tool to learn. Round robin is enough for a stateless API; Docker DNS re-resolution means scaling needs no config change. In the cloud this becomes the managed load balancer. |
+| **PostgreSQL streaming replication** | Built into PostgreSQL, no extra software. Synchronous mode was chosen so dashboards never show stale data right after a manager logs an action; see section 6 for the cost. |
+| **Redis** | Standard shared cache for Laravel, and a simple shared store for metric counters across replicas (PHP-FPM keeps no memory between requests). |
+| **Prometheus + Grafana** | De facto open-source metrics stack; Grafana reads both metrics and traces, and the dashboard is provisioned from a file so it is versioned with the code. |
+| **OpenTelemetry + Jaeger** | OpenTelemetry is vendor neutral: the same OTLP exporter can point at Jaeger locally and at any vendor in production by changing one URL. |
+| **Docker Compose** | One command to run the whole system, every node included, with seeded data. |
 ---
 
 ## 6. Non-functional design
 
-* **Scalability.** The API is stateless; tokens are in the database, so replicas can be added freely. Every query is scoped to one dealership and paginated (25 by default, 100 at most), so response size does not grow with the group. Reads can move to a replica.
+* **Scalability.** The API is stateless; tokens are in the database and counters in Redis, so replicas can be added freely (`--scale api=N`) and the load balancer picks them up. Reads go to the replica, which takes most of the load off the primary. Every query is scoped to one dealership and paginated (25 by default, 100 at most), so response size does not grow with the group.
 * **Performance.** Age filters use date ranges on an indexed column rather than computing age per row. The current action per vehicle is fetched with one grouped query, not one per row. Summary figures are computed in SQL with conditional sums. OPcache is on in the Docker image, and configuration and routes are cached at start-up.
-* **Reliability.** Liveness (`/health/live`) and readiness (`/health/ready`, which checks the database) endpoints drive container health checks and start-up order. Logging an action is idempotent with an `Idempotency-Key`, so retries and double clicks are safe, and a database constraint backs this up under concurrency. Migrations run automatically and the seed never runs twice.
+* **Reliability.** Liveness (`/health/live`) and readiness (`/health/ready`, which checks the database) endpoints drive container health checks and start-up order. The load balancer only sends traffic to running replicas and retries another replica on a connection error. Logging an action is idempotent with an `Idempotency-Key`, so retries and double clicks are safe, and a database constraint backs this up under concurrency. Migrations run in one job before any replica starts, and the seed never runs twice. The DMS import is idempotent and retried every minute. **Trade-off:** synchronous replication means every write waits for the replica, and if the replica is down, writes stop until it is back or `synchronous_standby_names` is cleared. For a single local replica that is acceptable; production would run two replicas with `ANY 1 (...)` so one can fail.
 * **Security.** Passwords hashed with bcrypt; tokens stored only as SHA-256 hashes and expire after 8 hours; lockout after 5 wrong passwords for 15 minutes; the same response for an unknown email and a wrong password; managers can only see their dealerships, and another dealership's data answers 404 so its existence is not revealed; who logged an action always comes from the token, never from the request body.
 * **Maintainability.** Thin controllers, rules in one service, pure aging functions, validation and response shapes declared in one place each, consistent error format, Pint style checks, and tests named after business behaviour.
 
@@ -213,8 +265,8 @@ In production, stock would come from the dealer management system: a scheduled L
 | Signal | Built | Production plan |
 |---|---|---|
 | **Logs** | JSON to stderr (Monolog JSON formatter) in Docker. Every line carries the `request_id`. One access log per request with method, route, status, duration and user id. Errors return the same `request_id` to the client, so a user's report can be matched to the log line. | Ship container logs to the log platform; alert on 5xx rate. |
-| **Metrics** | Health endpoints and container health checks. | Request rate, error rate and latency per route (RED), DB query time, and business gauges such as aging vehicles without an action per dealership, exported to Prometheus or the cloud provider's metrics. |
-| **Tracing** | `X-Request-ID` is accepted from callers and propagated in responses and logs, which gives correlation across nginx and the API today. | OpenTelemetry PHP auto-instrumentation for Laravel, PDO and outgoing HTTP, exported over OTLP to Jaeger or a vendor; the request id becomes a span attribute. |
+| **Metrics** | `GET /metrics` (Prometheus format) with request rate, errors and latency histograms per route template (RED), logins by result, actions logged by status, DMS import runs and vehicles imported, plus live gauges per dealership: vehicles in stock, aging vehicles, aging vehicles with no action. Counters live in Redis so all replicas add up. Prometheus scrapes it through the load balancer every 10 seconds; Grafana shows the "Smart Inventory" dashboard at http://localhost:3300. | Same metrics into the cloud provider's Prometheus; alerts on 5xx rate, p95 latency and on aging-without-action per dealership. |
+| **Tracing** | OpenTelemetry SDK in the API: a server span per request named after the route, child spans for every SQL query showing whether it went to `db-primary` or `db-replica`, an incoming W3C `traceparent` is continued, and the trace id is written to the logs. Exported over OTLP to Jaeger (http://localhost:16686, service `smart-inventory-api`). | Point `OTEL_EXPORTER_OTLP_ENDPOINT` at the vendor's collector; add outgoing HTTP spans for the DMS import. |
 
 ---
 
@@ -229,7 +281,7 @@ In production, stock would come from the dealer management system: a scheduled L
 7. **Who logged an action** is the signed-in user's email, taken from the token.
 8. **Users** sign in with email and password. A manager is assigned to one or more dealerships; a group admin sees all. User administration and password reset are out of scope.
 9. **Prices** are whole pounds; the dashboard formats them as GBP.
-10. **Stock data** would come from a dealer management system in production; the demo uses seeded data.
+10. **Stock data** comes from the dealer management system as a per-dealership feed keyed by VIN. The mock DMS stands in for it; the seeder provides the starting stock. A VIN already held by another dealership is skipped, not moved.
 
 ---
 

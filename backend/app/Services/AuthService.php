@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\ApiProblem;
 use App\Models\User;
 use App\Support\Clock;
+use App\Support\Metrics;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 
@@ -23,12 +24,14 @@ class AuthService
             // Check against a dummy hash so both failures take the same time.
             Hash::check($password, $this->dummyHash());
             Log::info('login failed', ['reason' => 'unknown or inactive user']);
+            $this->count('unknown_user');
             throw ApiProblem::unauthorized(self::BAD_CREDENTIALS);
         }
 
         $now = Clock::now();
         if ($user->locked_until !== null && $user->locked_until->greaterThan($now)) {
             Log::warning('login while locked', ['user_id' => $user->id]);
+            $this->count('locked');
             throw ApiProblem::locked(
                 'Too many failed attempts. Try again after '.$user->locked_until->format('Y-m-d\TH:i').'Z.'
             );
@@ -43,6 +46,7 @@ class AuthService
             }
             $user->save();
             Log::info('login failed', ['user_id' => $user->id, 'reason' => 'bad password']);
+            $this->count('bad_password');
             throw ApiProblem::unauthorized(self::BAD_CREDENTIALS);
         }
 
@@ -51,8 +55,14 @@ class AuthService
         // Sanctum stores only the SHA-256 of the token, so a database leak yields no usable tokens.
         $token = $user->createToken('api', ['*'], $expiresAt);
         Log::info('login', ['user_id' => $user->id, 'token_id' => $token->accessToken->id]);
+        $this->count('success');
 
         return [$user, $token->plainTextToken, $expiresAt];
+    }
+
+    private function count(string $result): void
+    {
+        app(Metrics::class)->increment('auth_logins_total', ['result' => $result]);
     }
 
     private function dummyHash(): string

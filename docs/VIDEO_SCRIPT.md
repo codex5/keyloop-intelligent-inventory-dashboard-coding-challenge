@@ -13,7 +13,7 @@ A suggested structure that covers the five points the brief asks for. Speak in y
 ## 2. System design (0:45 to 2:45)
 
 - Target architecture (section 2.1): stateless API replicas behind a load balancer, PostgreSQL with a read replica, the SPA on a CDN, a scheduled import from the dealer management system.
-- What is built (2.2): the same shape in three containers; nginx serves the SPA and proxies the API, so there is one origin and no CORS.
+- What is built (2.2): the same nodes in Docker Compose: the load balancer in front of 2 API replicas, a PostgreSQL primary with a synchronous read replica, Redis, a scheduler importing from a mock DMS, and Prometheus, Grafana and Jaeger. Run `./scripts/check-stack.sh` to show every node working.
 - Two decisions worth explaining:
   - **Age is computed, not stored**: a stored age goes stale every midnight. Age filters become date ranges on an indexed column.
   - **Actions are an append-only history**: an audit trail for free, and no lost updates when two managers act at once.
@@ -37,15 +37,16 @@ A suggested structure that covers the five points the brief asks for. Speak in y
 
 ## 5. Demo (6:00 to 7:30)
 
-Follow the UI test cases in `docs/TEST_CASES.md` section 3:
+Follow the UI test cases in `docs/TEST_CASES.md` section 4:
 
 1. Wrong password, then sign in as the Northside manager (only one dealership).
 2. Summary tiles; filter by make and age; tick "Aging stock only".
 3. Log "Price reduction planned" on the oldest vehicle; reload; show the history.
 4. Sign in as the group admin and switch dealership. Log out.
+5. Open Grafana (http://localhost:3300) for the live dashboard and Jaeger (http://localhost:16686) for the trace of the action you just logged: reads on `db-replica`, the write on `db-primary`.
 
 ## 6. Learnings and challenges (7:30 to 8:30)
 
 - What you learned, for example where the agent needed tight direction and where it was fastest.
-- Challenges: keeping tests honest, making Docker work on any host, choosing what to leave out (DMS import, user administration).
-- What you would do next: the DMS import job, metrics and tracing, a CDN for the SPA.
+- Challenges: keeping tests honest, making Docker work on any host (a port already in use, no IPv6), the synchronous replication trade-off, choosing what to leave out (user administration).
+- What you would do next: a second replica with `ANY 1` quorum, alerts on the Grafana metrics, a CDN for the SPA, a real DMS integration.

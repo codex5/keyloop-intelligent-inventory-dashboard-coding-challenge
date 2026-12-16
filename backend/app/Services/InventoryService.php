@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleAction;
 use App\Support\Clock;
+use App\Support\Metrics;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -242,12 +243,16 @@ class InventoryService
             'user_id' => $user->id,
         ]);
 
+        app(Metrics::class)->increment('inventory_actions_logged_total', ['status' => $status->value]);
+
         return [$action, true];
     }
 
     protected function findByKey(int $vehicleId, string $key): ?VehicleAction
     {
-        return VehicleAction::where('vehicle_id', $vehicleId)->where('idempotency_key', $key)->first();
+        // Always ask the primary: a key written a moment ago must be found even if reads
+        // normally go to the replica.
+        return VehicleAction::query()->useWritePdo()->where('vehicle_id', $vehicleId)->where('idempotency_key', $key)->first();
     }
 
     private function replay(VehicleAction $existing, ActionStatus $status, ?string $note, string $key): VehicleAction
