@@ -1,19 +1,14 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
-*.db
-*.db-shm
-*.db-wal
-.env
+# Laravel API
+backend/vendor/
+backend/.env
+backend/database/*.sqlite
+
+# Vue app
+frontend/node_modules/
+frontend/dist/
+
+# Editors and OS
 .idea/
 .vscode/
-
-# Laravel + Vue
-laravel-vue/backend/vendor/
-laravel-vue/backend/.env
-laravel-vue/backend/database/*.sqlite
-laravel-vue/frontend/node_modules/
-laravel-vue/frontend/dist/
 .DS_Store
+venv/
