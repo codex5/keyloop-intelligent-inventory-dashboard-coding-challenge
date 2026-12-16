@@ -16,7 +16,7 @@ A backend service that gives dealership managers a real-time view of their vehic
 
 ## Quick start with Docker (recommended)
 
-Requires Docker Desktop (or any Docker Engine with Compose v2).
+Requires Docker Desktop (or any Docker Engine with Compose v2). All commands in this README run from the `python-fastapi/` folder.
 
 ```bash
 docker compose up --build        # or: make up
@@ -143,7 +143,7 @@ The tests run the real app against a temporary SQLite file (no mocked database),
 
 Idempotency tests (in `test_actions_api.py`) cover retries, key reuse with a different body, keys across vehicles, replay after sale, and a simulated race between two identical requests.
 
-CI (`.github/workflows/ci.yml`) runs on every push: lint, tests on SQLite, migrations and tests on PostgreSQL, and a Docker Compose smoke test.
+CI ([`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every push: lint, tests on SQLite, migrations and tests on PostgreSQL, and a Docker Compose smoke test.
 
 ## API overview
 
@@ -187,7 +187,6 @@ migrations/            Alembic migrations (schema history)
 docker/entrypoint.sh   Container start-up: migrate, seed if empty, run
 docker/prometheus.yml  Prometheus scrape config (observability add-on)
 docker-compose.observability.yml  Jaeger + Prometheus add-on
-.github/workflows/ci.yml
 Dockerfile, docker-compose.yml, Makefile
 docs/
   SYSTEM_DESIGN.md/.pdf   System design document

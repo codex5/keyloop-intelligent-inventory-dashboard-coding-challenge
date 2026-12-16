@@ -1,7 +1,7 @@
 # Local development stack: PostgreSQL + Smart Inventory API with demo data.
 #   docker compose up --build      -> http://localhost:8000
 #   docker compose down -v         -> stop and delete the database volume
-name: smart-inventory
+name: smart-inventory-python
 
 services:
   db:

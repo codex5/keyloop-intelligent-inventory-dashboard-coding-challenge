@@ -13,24 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-test:
-    name: Lint and test (SQLite)
+  # ---------------------------------------------------------------- python-fastapi
+  python-lint-and-test:
+    name: "Python: lint and test (SQLite)"
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python-fastapi
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: python-fastapi/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
 
-  test-postgres:
-    name: Test (PostgreSQL)
+  python-test-postgres:
+    name: "Python: test (PostgreSQL)"
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python-fastapi
     services:
       postgres:
         image: postgres:17-alpine
@@ -50,7 +57,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: python-fastapi/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - name: Migrations apply cleanly to PostgreSQL
         env:
@@ -58,9 +65,12 @@ jobs:
         run: alembic upgrade head && alembic downgrade base
       - run: pytest
 
-  docker-smoke:
-    name: Docker stack smoke test
+  python-docker-smoke:
+    name: "Python: Docker stack smoke test"
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python-fastapi
     steps:
       - uses: actions/checkout@v4
       - name: Start stack
@@ -69,9 +79,99 @@ jobs:
         run: ./scripts/curl-examples.sh http://localhost:8000
       - name: Demo data was loaded
         run: |
-          count=$(curl -s http://localhost:8000/api/v1/dealerships/1/summary | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_vehicles"])')
+          token=$(curl -s -X POST http://localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' \
+            -d '{"email":"admin@group.example","password":"demo-password-123"}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          count=$(curl -s -H "Authorization: Bearer $token" http://localhost:8000/api/v1/dealerships/1/summary \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_vehicles"])')
           echo "vehicles in stock: $count"
           test "$count" -gt 0
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - run: docker compose down -v
+        if: always()
+
+  # ---------------------------------------------------------------- laravel-vue
+  laravel-test:
+    name: "Laravel: lint and test (SQLite + PostgreSQL)"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-vue/backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: smart_inventory_test
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite, pdo_pgsql
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: cp .env.example .env && php artisan key:generate
+      - run: vendor/bin/pint --test
+      - name: Test (SQLite)
+        run: php artisan test
+      - name: Test (PostgreSQL)
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_DATABASE: smart_inventory_test
+          DB_USERNAME: ci
+          DB_PASSWORD: ci
+        run: php artisan test
+
+  vue-test:
+    name: "Vue: test and build"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-vue/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: laravel-vue/frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  laravel-docker-smoke:
+    name: "Laravel + Vue: Docker stack smoke test"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-vue
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack
+        run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Sign in through the web proxy and read data
+        run: |
+          base=http://localhost:8080
+          curl -sf -o /dev/null "$base/"
+          test "$(curl -s -o /dev/null -w '%{http_code}' $base/api/v1/dealerships)" = 401
+          token=$(curl -sf -X POST $base/api/v1/auth/login -H 'Content-Type: application/json' \
+            -d '{"email":"admin@group.example","password":"demo-password-123"}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          count=$(curl -sf -H "Authorization: Bearer $token" $base/api/v1/dealerships/1/summary \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_vehicles"])')
+          echo "vehicles in stock: $count"
+          test "$count" -gt 0
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" $base/api/v1/auth/logout)" = 204
       - name: Logs on failure
         if: failure()
         run: docker compose logs

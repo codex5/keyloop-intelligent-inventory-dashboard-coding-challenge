@@ -272,7 +272,7 @@ The DMS remains the system of record for stock. A consumer subscribes to `Vehicl
 * *Audit:* `created_by` on actions comes from the token, never the request body (extra body fields are rejected), and access logs carry `user_id`.
 * *Not done here, needed in production:* HTTPS (terminated at the gateway), rate limiting by IP on login, password reset and user administration, and an HttpOnly cookie instead of browser storage for a real web client.
 
-**Maintainability.** Clear layers (routes → service → repository, plus pure domain rules); config via environment; strict typing; Ruff; tests describe behaviour in business language. Schema changes go through versioned Alembic migrations, and a test fails if migrations and models drift. **CI** (`.github/workflows/ci.yml`) runs lint and the test suite on SQLite, the suite plus an upgrade/downgrade of all migrations on PostgreSQL, and a Docker Compose smoke test that starts the stack and calls every endpoint.
+**Maintainability.** Clear layers (routes → service → repository, plus pure domain rules); config via environment; strict typing; Ruff; tests describe behaviour in business language. Schema changes go through versioned Alembic migrations, and a test fails if migrations and models drift. **CI** (`.github/workflows/ci.yml` at the repository root) runs lint and the test suite on SQLite, the suite plus an upgrade/downgrade of all migrations on PostgreSQL, and a Docker Compose smoke test that starts the stack and calls every endpoint.
 
 ---
 

@@ -1,0 +1,42 @@
+# Submission checklist (Laravel + Vue)
+
+Each requirement in the brief's "Challenge Structure" and "Deliverables" sections, and where this stack meets it. Items marked **You** can only be done by the candidate.
+
+## Part 1: System Design Document
+
+Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (diagrams are Mermaid, rendered by GitHub).
+
+| Requirement | Where | Status |
+|---|---|---|
+| An architecture diagram | Section 2.1 (production target), 2.2 (as built, Docker); data model in 3.1 | Done |
+| A brief description of each component's role | Section 3 | Done |
+| An explanation of the data flow | Section 4: sign in and out, viewing the dashboard, logging an action, stock ingestion | Done |
+| Chosen technologies with justifications | Section 5 | Done |
+| Strategy for observability (logging, metrics, tracing) | Section 7: structured logs with request ids built; metrics and tracing planned | Done |
+| A section on how GenAI assisted the design phase | Section 9 (draft) | **You:** rewrite in your own words |
+| Ambiguities resolved with documented assumptions | Section 8 | Done |
+
+## Part 2: Service implementation (full stack)
+
+| Requirement | Where | Status |
+|---|---|---|
+| Inventory filterable by make, model and age | `GET /dealerships/{id}/vehicles`; dashboard filter bar; `tests/Feature/VehiclesApiTest.php` | Done |
+| Aging stock (> 90 days) identified and highlighted | `is_aging`, `days_in_stock`, `/aging-stock`, summary tiles, highlighted rows; `tests/Unit/AgingTest.php` | Done |
+| Log and persist an action per aging vehicle | `POST .../actions`, history, "Log action" dialog; `tests/Feature/ActionsApiTest.php` | Done |
+| RESTful API | `backend/routes/api.php`; table in the README | Done |
+| Persistent database | PostgreSQL in Docker (SQLite for local development), schema via migrations | Done |
+| Client side | Full Vue 3 app in `frontend/`, plus cURL examples in the README | Done |
+| Build for the future: scalability | Stateless API, paginated, dealership-scoped indexed queries; design doc section 6 | Done |
+| Build for the future: reliability | Health checks, idempotent action logging backed by a unique constraint, container start-up order | Done |
+| Build for the future: maintainability | Layered code, validation and response shapes in one place, Pint, CI | Done |
+| Security (added: login and logout) | Sanctum bearer tokens with expiry, lockout, role-based dealership access; `tests/Feature/AuthTest.php` | Done |
+
+## Part 3: Quality and deliverables
+
+| Requirement | Where | Status |
+|---|---|---|
+| Git repository with a clear README (build, run, test) | [`../README.md`](../README.md) | Done |
+| Tests | 53 PHPUnit tests (pass on SQLite and PostgreSQL), 16 Vitest tests | Done |
+| One-command local run | `docker compose up --build` | Done |
+| AI Collaboration Narrative | README, last section (draft) | **You:** rewrite in your own words |
+| Video walkthrough | Not in the repository | **You** |

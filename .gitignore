@@ -9,3 +9,11 @@ __pycache__/
 .env
 .idea/
 .vscode/
+
+# Laravel + Vue
+laravel-vue/backend/vendor/
+laravel-vue/backend/.env
+laravel-vue/backend/database/*.sqlite
+laravel-vue/frontend/node_modules/
+laravel-vue/frontend/dist/
+.DS_Store
