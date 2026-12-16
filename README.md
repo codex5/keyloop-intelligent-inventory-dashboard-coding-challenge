@@ -7,7 +7,8 @@ A dashboard for dealership managers: a live view of vehicle stock with filters (
 * **Backend:** Laravel 13 REST API (PHP 8.3) with PostgreSQL, token login (Sanctum), role-based dealership access.
 * **Frontend:** Vue 3 single-page app (Vite), served by nginx, which also proxies the API.
 * **Design:** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): architecture, data flow, technology choices, observability, assumptions.
-* **Requirement map:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) shows where each part of the brief is met.
+* **Test cases and videos:** [docs/TEST_CASES.md](docs/TEST_CASES.md) lists every test case with a screen recording of each run ([docs/videos/](docs/videos/)).
+* **Requirement map:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) shows where each part of the brief is met. Video plan: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md).
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -64,6 +65,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 
 curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/auth/logout   # token stops working
 ```
+
+`./scripts/curl-examples.sh` runs a tour of every endpoint, including the error cases (no token, wrong dealership, non-aging vehicle, retry with the same idempotency key).
 
 Useful commands:
 
@@ -139,6 +142,8 @@ What the tests cover:
 | `backend/tests/Feature/AuthTest.php` | Login, wrong password, lockout, token expiry, logout revokes only that token, managers see only their dealerships (404 for others), group admin sees all |
 | `frontend/tests/*.spec.js` | Token storage and 401 handling in the API client, idempotency key header, money and label formatting, the login form, filters and vehicle table |
 
+Every test case, with its expected result and a screen recording, is in [docs/TEST_CASES.md](docs/TEST_CASES.md): the automated suites, 15 API cases run with cURL, and 7 end-to-end UI cases driven in Chrome.
+
 Continuous integration runs all of the above plus a Docker smoke test on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ## API overview
@@ -189,9 +194,15 @@ frontend/                       Vue app
   src/components/                 LoginView, DashboardView, SummaryTiles, FiltersBar, VehicleTable, ActionDialog
   tests/                          Vitest
   Dockerfile, nginx.conf          Build, then serve with nginx and proxy the API
+scripts/
+  curl-examples.sh                API test cases with cURL
+  record-ui-test-cases.js         Drives and records the UI test cases
 docs/
   SYSTEM_DESIGN.md                System design document
+  TEST_CASES.md                   Every test case, with recordings
+  videos/                         Screen recordings of the test runs
   SUBMISSION_CHECKLIST.md         Where each requirement of the brief is met
+  VIDEO_SCRIPT.md                 Suggested structure for the submission video
   screenshots/
 ```
 
@@ -219,7 +230,7 @@ The stack was built with an AI coding agent (Claude, in Claude Code), directed t
 * **Mutation checks on the tests.** To prove the tests guard the rules, rules were broken on purpose and the suite run again: changing the aging rule from "more than" to "at least" failed 4 tests; not saving the failed-login counter failed the lockout test; skipping the dealership access check failed the access test; inverting the "no action yet" filter failed its test. Each was reverted.
 * **Both databases.** The PHPUnit suite passes on SQLite and on PostgreSQL.
 * **Docker from empty.** The stack was started from an empty volume: migrations ran, 120 vehicles and 3 users were loaded, a restart did not load them twice, and the API was exercised through the nginx proxy (login, summary, aging stock, logging an action, retrying with the same key, logout). The first start failed because the image's web server tried to listen on IPv6, which some Docker hosts lack; it now listens on IPv4 only.
-* **Real browser.** The Vue app was driven in headless Chrome: wrong password, sign-in as a manager who sees only one dealership, aging filter, logging an action, logout clearing the token. The screenshots in `docs/screenshots` come from that run.
+* **Real browser.** The Vue app was driven in headless Chrome: wrong password, sign-in as a manager who sees only one dealership, filters, aging stock, logging an action and checking it survives a reload, logout. Each journey asserts its result and is recorded in `docs/videos/ui`.
 
 ### Owning the result
 

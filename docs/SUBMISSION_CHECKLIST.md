@@ -36,7 +36,15 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (diagrams are Mermaid, 
 | Requirement | Where | Status |
 |---|---|---|
 | Git repository with a clear README (build, run, test) | [`../README.md`](../README.md) | Done |
-| Tests | 53 PHPUnit tests (pass on SQLite and PostgreSQL), 16 Vitest tests | Done |
+| Tests | 53 PHPUnit tests (pass on SQLite and PostgreSQL), 16 Vitest tests, 15 API cases, 7 UI cases: [TEST_CASES.md](TEST_CASES.md) | Done |
+| Test evidence | Screen recordings of every test run in [`videos/`](videos/) | Done |
 | One-command local run | `docker compose up --build` | Done |
 | AI Collaboration Narrative | README, last section (draft) | **You:** rewrite in your own words |
-| Video walkthrough | Not in the repository | **You** |
+| Video walkthrough (5-10 minutes) | Plan: [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md); the test recordings can be reused | **You:** record it |
+
+## Before you submit
+
+- [ ] Rewrite the AI Collaboration Narrative (README) and design doc section 9 as your own account.
+- [ ] Push the `master` branch to GitHub and check the CI workflow passes (Actions tab).
+- [ ] Run through the demo once from a clean start: `docker compose down -v && docker compose up --build`.
+- [ ] Record the video (see the script).
