@@ -1,3 +1,4 @@
+import os
 from datetime import date, timedelta
 
 import pytest
@@ -5,18 +6,28 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_today
 from app.config import Settings
+from app.db import Base
 from app.main import create_app
 from app.models import Dealership, Vehicle, VehicleStatus
 
 TODAY = date(2026, 6, 30)
 
 
+# Tests use a throwaway SQLite file by default. Set SI_TEST_DATABASE_URL to run the same
+# suite against PostgreSQL (e.g. the docker compose database); tables are reset per test.
+TEST_DB_URL = os.environ.get("SI_TEST_DATABASE_URL")
+
+
 @pytest.fixture
 def app(tmp_path):
-    settings = Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}", log_level="WARNING")
+    url = TEST_DB_URL or f"sqlite:///{tmp_path / 'test.db'}"
+    settings = Settings(database_url=url, log_level="WARNING", auto_create_schema=True)
     application = create_app(settings)
     application.dependency_overrides[get_today] = lambda: TODAY
-    return application
+    if TEST_DB_URL:
+        Base.metadata.drop_all(application.state.engine)
+    yield application
+    application.state.engine.dispose()
 
 
 @pytest.fixture
