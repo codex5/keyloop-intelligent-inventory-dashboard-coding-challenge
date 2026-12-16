@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Inventory (demo harness)</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --warn:#b54708; --warnbg:#fff4e5; --accent:#2759cd; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:16px 24px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  .note { color:var(--muted); font-size:12px; }
+  main { padding:20px 24px; max-width:1300px; margin:auto; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:18px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .tile b { display:block; font-size:22px; }
+  .tile.warn { border-color:#f5c38a; background:var(--warnbg); }
+  .filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:12px; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  select, input, button, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { font-size:12px; color:var(--muted); font-weight:600; background:#fafbfc; }
+  tr.aging td { background:var(--warnbg); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef2f6; }
+  .badge.aging { background:#fdead7; color:var(--warn); font-weight:600; }
+  .pager { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  dialog { border:1px solid var(--line); border-radius:10px; width:min(520px,92vw); }
+  dialog form { display:flex; flex-direction:column; gap:10px; }
+  .history { max-height:180px; overflow:auto; font-size:12px; border-top:1px solid var(--line); padding-top:8px; }
+  .err { color:#b42318; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Smart Inventory</h1>
+  <label>Dealership <select id="dealer"></select></label>
+  <span class="note">Demo harness for the API. <a href="/docs">API docs</a></span>
+</header>
+<main>
+  <section class="tiles" id="tiles"></section>
+  <section class="filters">
+    <label>Make <select id="make"><option value="">Any</option></select></label>
+    <label>Model <select id="model"><option value="">Any</option></select></label>
+    <label>Min age (days) <input id="min_age" type="number" min="0" style="width:90px"></label>
+    <label>Max age (days) <input id="max_age" type="number" min="0" style="width:90px"></label>
+    <label>Action <select id="action_status"><option value="">Any</option><option value="NONE">No action yet</option></select></label>
+    <label>Sort <select id="sort">
+      <option value="age_desc">Oldest first</option><option value="age_asc">Newest first</option>
+      <option value="price_desc">Price high-low</option><option value="price_asc">Price low-high</option></select></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input id="aging" type="checkbox"> Aging stock only</label>
+    <button id="apply" class="primary">Apply</button>
+  </section>
+  <table>
+    <thead><tr><th>Vehicle</th><th>VIN</th><th>Price</th><th>Stocked</th><th>Days in stock</th><th>Status</th><th>Current action</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="pager"><button id="prev">Previous</button><span id="pageinfo"></span><button id="next">Next</button></div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="actionForm">
+    <h3 id="dlgTitle" style="margin:0"></h3>
+    <label>Action <select id="f_status" required></select></label>
+    <label>Note <textarea id="f_note" rows="3" maxlength="2000"></textarea></label>
+    <label>Logged by <input id="f_by" required value="manager@dealer.example"></label>
+    <div class="err" id="f_err"></div>
+    <div style="display:flex;gap:8px;justify-content:end">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button class="primary" id="f_save" value="default">Save action</button>
+    </div>
+    <div class="history" id="history"></div>
+  </form>
+</dialog>
+
+<script>
+const ACTIONS = ["UNDER_REVIEW","PRICE_REDUCTION_PLANNED","PROMOTION_PLANNED","TRANSFER_TO_BRANCH","SEND_TO_AUCTION","WHOLESALE","NO_ACTION_REQUIRED"];
+const label = s => s.replaceAll("_"," ").toLowerCase().replace(/^./, c => c.toUpperCase());
+const money = n => new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP",maximumFractionDigits:0}).format(n);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+let page = 1, facets = [], current = null;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const body = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
+  if (!r.ok) throw new Error(body?.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : r.statusText);
+  return body;
+}
+const base = () => `/api/v1/dealerships/${$("dealer").value}`;
+
+ACTIONS.forEach(a => { $("action_status").add(new Option(label(a), a)); $("f_status").add(new Option(label(a), a)); });
+
+async function init() {
+  const dealers = await api("/api/v1/dealerships");
+  dealers.forEach(d => $("dealer").add(new Option(d.name, d.id)));
+  if (!dealers.length) { $("rows").innerHTML = `<tr><td colspan=8>No data. Run <code>python -m app.seed</code>.</td></tr>`; return; }
+  await loadDealer();
+}
+async function loadDealer() {
+  facets = await api(`${base()}/facets`);
+  $("make").length = 1; $("model").length = 1;
+  facets.forEach(f => $("make").add(new Option(`${f.make} (${f.count})`, f.make)));
+  page = 1; await Promise.all([loadSummary(), loadRows()]);
+}
+function fillModels() {
+  $("model").length = 1;
+  (facets.find(f => f.make === $("make").value)?.models ?? []).forEach(m => $("model").add(new Option(m, m)));
+}
+async function loadSummary() {
+  const s = await api(`${base()}/summary`);
+  $("tiles").innerHTML = `
+    <div class="tile">Vehicles in stock<b>${s.total_vehicles}</b></div>
+    <div class="tile">Stock value<b>${money(s.total_stock_value)}</b></div>
+    <div class="tile warn">Aging stock (&gt; ${s.aging_threshold_days} days)<b>${s.aging_vehicles}</b></div>
+    <div class="tile warn">Aging stock value<b>${money(s.aging_stock_value)}</b></div>
+    <div class="tile warn">Aging, no action yet<b>${s.aging_without_action}</b></div>
+    <div class="tile">Oldest vehicle<b>${s.oldest_days_in_stock ?? "-"} days</b></div>`;
+}
+async function loadRows() {
+  const q = new URLSearchParams({ page, page_size: 15, sort: $("sort").value });
+  for (const [k, id] of [["make","make"],["model","model"],["min_age_days","min_age"],["max_age_days","max_age"],["action_status","action_status"]])
+    if ($(id).value) q.set(k, $(id).value);
+  if ($("aging").checked) q.set("aging", "true");
+  try {
+    const res = await api(`${base()}/vehicles?${q}`);
+    $("rows").innerHTML = res.items.map(v => `
+      <tr class="${v.is_aging ? "aging" : ""}">
+        <td>${esc(v.year)} ${esc(v.make)} ${esc(v.model)} <span class="note">${esc(v.trim)}</span></td>
+        <td><code>${esc(v.vin)}</code></td><td>${money(v.list_price)}</td><td>${esc(v.stocked_on)}</td>
+        <td>${v.days_in_stock} ${v.is_aging ? '<span class="badge aging">Aging</span>' : ""}</td>
+        <td><span class="badge">${label(v.status)}</span></td>
+        <td>${v.current_action ? esc(label(v.current_action.status)) : (v.is_aging ? '<span class="note">None yet</span>' : "")}</td>
+        <td>${v.is_aging ? `<button data-id="${v.id}">Log action</button>` : ""}</td>
+      </tr>`).join("") || `<tr><td colspan=8>No vehicles match.</td></tr>`;
+    const pages = Math.max(1, Math.ceil(res.total / res.page_size));
+    $("pageinfo").textContent = `Page ${res.page} of ${pages} (${res.total} vehicles)`;
+    $("prev").disabled = page <= 1; $("next").disabled = page >= pages;
+  } catch (e) { $("rows").innerHTML = `<tr><td colspan=8 class="err">${esc(e.message)}</td></tr>`; }
+}
+async function openAction(id) {
+  current = await api(`${base()}/vehicles/${id}`);
+  $("dlgTitle").textContent = `${current.year} ${current.make} ${current.model}, ${current.days_in_stock} days in stock`;
+  $("f_note").value = ""; $("f_err").textContent = "";
+  const hist = await api(`${base()}/vehicles/${id}/actions`);
+  $("history").innerHTML = hist.length ? "<b>History</b><br>" + hist.map(h =>
+    `${new Date(h.created_at).toLocaleString()}: ${esc(label(h.status))} by ${esc(h.created_by)}${h.note ? `: ${esc(h.note)}` : ""}`).join("<br>") : "No actions logged yet.";
+  $("dlg").showModal();
+}
+$("actionForm").addEventListener("submit", async e => {
+  if (e.submitter?.value !== "default") return;
+  e.preventDefault();
+  try {
+    await api(`${base()}/vehicles/${current.id}/actions`, { method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ status: $("f_status").value, note: $("f_note").value || null, created_by: $("f_by").value }) });
+    $("dlg").close(); await Promise.all([loadSummary(), loadRows()]);
+  } catch (err) { $("f_err").textContent = err.message; }
+});
+$("rows").addEventListener("click", e => { const id = e.target.dataset?.id; if (id) openAction(id); });
+$("dealer").addEventListener("change", loadDealer);
+$("make").addEventListener("change", fillModels);
+$("apply").addEventListener("click", () => { page = 1; loadRows(); });
+$("prev").addEventListener("click", () => { page--; loadRows(); });
+$("next").addEventListener("click", () => { page++; loadRows(); });
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+"""Load deterministic demo data: two dealerships with stock spread from 0 to ~240 days old.
+
+python -m app.seed            # adds data if the database is empty
+python -m app.seed --reset    # drops and recreates all tables first
+"""
+
+import argparse
+import random
+from datetime import timedelta
+
+from sqlalchemy import func, select
+
+from app import clock
+from app.config import get_settings
+from app.db import Base, make_engine, make_session_factory
+from app.models import ActionStatus, Dealership, Vehicle, VehicleAction, VehicleStatus
+
+CATALOGUE = {
+    "Ford": ["Fiesta", "Focus", "Kuga", "Puma"],
+    "Volkswagen": ["Golf", "Polo", "Tiguan", "ID.3"],
+    "Toyota": ["Yaris", "Corolla", "RAV4"],
+    "BMW": ["1 Series", "3 Series", "X1"],
+    "Kia": ["Picanto", "Sportage", "Niro"],
+}
+COLOURS = ["Black", "White", "Silver", "Grey", "Blue", "Red"]
+TRIMS = ["Base", "SE", "Sport", "Premium"]
+VIN_CHARS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789"  # VINs never use I, O or Q
+
+
+def _vin(rng: random.Random) -> str:
+    return "".join(rng.choice(VIN_CHARS) for _ in range(17))
+
+
+def seed(reset: bool = False, vehicles_per_dealer: int = 60) -> None:
+    settings = get_settings()
+    engine = make_engine(settings.database_url)
+    if reset:
+        Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    factory = make_session_factory(engine)
+    rng = random.Random(42)
+    today = clock.today()
+
+    with factory() as s:
+        if s.scalar(select(func.count()).select_from(Dealership)):
+            print("Database already has data; use --reset to start again.")
+            return
+        for name in ["Northside Motors", "Riverside Auto Group"]:
+            dealer = Dealership(name=name)
+            s.add(dealer)
+            s.flush()
+            for _ in range(vehicles_per_dealer):
+                make = rng.choice(list(CATALOGUE))
+                year = rng.randint(2018, today.year)
+                age = int(rng.triangular(0, 240, 45))
+                v = Vehicle(
+                    dealership_id=dealer.id,
+                    vin=_vin(rng),
+                    make=make,
+                    model=rng.choice(CATALOGUE[make]),
+                    year=year,
+                    trim=rng.choice(TRIMS),
+                    colour=rng.choice(COLOURS),
+                    mileage=max(0, (today.year - year) * rng.randint(4000, 12000)),
+                    list_price=rng.randrange(8000, 45000, 250),
+                    stocked_on=today - timedelta(days=age),
+                    status=rng.choices(
+                        [VehicleStatus.AVAILABLE, VehicleStatus.RESERVED, VehicleStatus.SOLD],
+                        weights=[85, 10, 5],
+                    )[0],
+                )
+                s.add(v)
+                s.flush()
+                if age > settings.aging_threshold_days and rng.random() < 0.4:
+                    s.add(
+                        VehicleAction(
+                            vehicle_id=v.id,
+                            status=rng.choice(list(ActionStatus)),
+                            note="Seeded example action",
+                            created_by="seed@example.com",
+                            created_at=clock.now() - timedelta(days=rng.randint(1, 10)),
+                            days_in_stock_at_action=age - rng.randint(1, 10),
+                        )
+                    )
+        s.commit()
+    print(f"Seeded 2 dealerships x {vehicles_per_dealer} vehicles into {settings.database_url}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--vehicles", type=int, default=60)
+    args = parser.parse_args()
+    seed(reset=args.reset, vehicles_per_dealer=args.vehicles)

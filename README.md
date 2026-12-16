@@ -1,0 +1,142 @@
+# Smart Inventory API
+
+Keyloop technical assessment, **Scenario B: The Intelligent Inventory Dashboard**.
+
+A backend service that gives dealership managers a real-time view of their vehicle stock, automatically identifies **aging stock** (in inventory for more than 90 days), and lets managers log and persist a status or proposed action (for example "Price reduction planned") for each aging vehicle.
+
+* **Implemented layer:** backend (REST API + persistent database).
+* **Stubbed layer:** frontend, as a single static page that calls the real API, plus cURL examples and the OpenAPI contract.
+* **Design:** see [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) (architecture, data flow, technology choices, observability, assumptions).
+
+![Demo harness](docs/dashboard-harness.png)
+
+---
+
+## Quick start
+
+Requires **Python 3.11 or newer**.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate           # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+python -m app.seed                  # 2 dealerships x 60 vehicles, ages 0-240 days
+uvicorn app.main:app --reload       # http://localhost:8000
+```
+
+Then open:
+
+| URL | What |
+|---|---|
+| http://localhost:8000/ | Demo dashboard (the stubbed frontend) |
+| http://localhost:8000/docs | Swagger UI, try every endpoint |
+| http://localhost:8000/openapi.json | API contract (also committed at `docs/openapi.json`) |
+| http://localhost:8000/metrics | Prometheus metrics |
+
+Run the scripted tour of every endpoint against the running server:
+
+```bash
+./scripts/curl-examples.sh http://localhost:8000
+```
+
+`python -m app.seed --reset` drops and reseeds the database.
+
+### Configuration
+
+Environment variables (or a `.env` file):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SI_DATABASE_URL` | `sqlite:///./smart_inventory.db` | Any SQLAlchemy URL. For Postgres: `postgresql+psycopg://user:pass@host/db` (and `pip install psycopg[binary]`). |
+| `SI_AGING_THRESHOLD_DAYS` | `90` | Vehicles in stock for more than this many days are aging. |
+| `SI_LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
+
+## Tests
+
+```bash
+pytest            # 39 tests, ~1 s
+ruff check . && ruff format --check .
+```
+
+The tests run the real app against a temporary SQLite file (no mocked database), with "today" pinned to a fixed date so aging results are deterministic.
+
+| File | Covers |
+|---|---|
+| `tests/test_aging.py` | The aging rule itself: 90 days is not aging, 91 is; configurable threshold; future dates; leap years; filter bounds agree with the rule. |
+| `tests/test_vehicles_api.py` | Requirement 1 and 2: dealership scoping, make/model/age filters, aging filter and endpoint, sold vehicles hidden, sorting, pagination, validation, facets. |
+| `tests/test_actions_api.py` | Requirement 3: logging and persisting actions, history order, latest action is current, 409 for non-aging or sold vehicles, 404 across dealerships, payload validation, filtering by action, summary numbers. |
+| `tests/test_observability.py` | Request ids, readiness, metrics labelled by route template, published OpenAPI contract. |
+
+## API overview
+
+All under `/api/v1`. Errors use `application/problem+json` with a `request_id`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/dealerships` | List dealerships |
+| GET | `/dealerships/{id}/vehicles` | Filterable, sortable, paginated inventory. Query: `make`, `model`, `min_age_days`, `max_age_days`, `aging`, `action_status` (a status or `NONE`), `vehicle_status`, `include_sold`, `sort` (`age_desc`, `age_asc`, `price_desc`, `price_asc`), `page`, `page_size` |
+| GET | `/dealerships/{id}/aging-stock` | Aging vehicles, oldest first |
+| GET | `/dealerships/{id}/summary` | Totals, aging count and value, aging vehicles with no action yet |
+| GET | `/dealerships/{id}/facets` | Makes and models in stock, for filter dropdowns |
+| GET | `/dealerships/{id}/vehicles/{vehicle_id}` | One vehicle with its current action |
+| GET | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Action history, newest first |
+| POST | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Log an action: `{"status": "PRICE_REDUCTION_PLANNED", "note": "...", "created_by": "..."}` |
+| GET | `/health/live`, `/health/ready`, `/metrics` | Operations |
+
+Every vehicle in a response includes `days_in_stock`, `is_aging` and `current_action`.
+
+## Project layout
+
+```
+app/
+  api/routes.py        HTTP layer: routing, validation, status codes
+  api/deps.py          Dependency wiring (session, clock, service)
+  services.py          Business rules: aging, who can log actions
+  domain/aging.py      Pure aging functions (unit-tested in isolation)
+  repository.py        All SQL, always scoped by dealership
+  models.py            SQLAlchemy models: Dealership, Vehicle, VehicleAction
+  schemas.py           Pydantic request/response models (the API contract)
+  observability.py     JSON logs, request ids, Prometheus metrics
+  seed.py              Deterministic demo data
+  static/index.html    Stubbed frontend (demo harness)
+docs/
+  SYSTEM_DESIGN.md     System design document
+  openapi.json         Exported API contract
+scripts/curl-examples.sh
+tests/
+```
+
+## Key assumptions
+
+Full list in [docs/SYSTEM_DESIGN.md, section 8](docs/SYSTEM_DESIGN.md#8-assumptions). The main ones: aging means strictly more than 90 days; sold vehicles are hidden from inventory; actions can only be logged for aging, unsold vehicles; actions are an append-only history where the newest is the current status; authentication is out of scope (`created_by` stands in for the signed-in user).
+
+---
+
+## AI Collaboration Narrative
+
+> **Before submitting:** this section is a draft based on how the build actually went. Rewrite it in your own words, and add what you personally checked, changed or pushed back on. The evaluation weighs *your* direction and verification most.
+
+### Strategy
+
+The work was delegated to an AI coding agent (Claude, running in Claude Code) as a senior engineer would delegate to a capable colleague: give it the full brief, agree the design first, then let it implement in small layers while I verified each one.
+
+1. **Brief first, code second.** The agent read the challenge PDF and restated Scenario B's three requirements and the required deliverables. I checked that restatement before anything was built.
+2. **Design and assumptions before implementation.** I had it list every ambiguous point with a proposed default (see the assumptions section). This stopped it from silently guessing.
+3. **Layered build.** Pure aging rules first, then models and repository, then service, then routes, then observability. Each layer was small enough to read in full.
+4. **Tests as the contract.** Tests are named after business behaviour ("90 days is not aging, 91 is", "actions on another dealer's vehicle are 404") so they read as an executable spec I could review without reading every line of implementation.
+
+### Verification
+
+* **Ran everything, did not trust output.** All tests, lint, the seed script, the server, and the cURL script were run; responses were read, not just status codes.
+* **Mutation checks on the tests.** To prove the tests actually guard the rules, the aging rule was deliberately broken (`>` changed to `>=`): 4 tests failed. The "no action yet" filter was deliberately inverted: its test failed. Both were reverted and the suite went green again. This caught nothing wrong in the code but proved the tests were not vacuous.
+* **Bug found by inspecting real output.** Running the seeded server showed action timestamps read back from SQLite without a time zone (`2026-12-08T08:32:59`), while fresh ones had `Z`. The tests had passed, because they never read a timestamp back from the database. Fix: a `UTCDateTime` column type that always returns UTC-aware values, plus a regression test.
+* **Lint as a second reviewer.** Ruff flagged outdated FastAPI dependency style and unused variables; these were fixed rather than suppressed.
+* **Visual check.** The demo page was rendered in a headless browser and the screenshot reviewed (`docs/dashboard-harness.png`).
+* **Docs checked against code.** Every endpoint, index and metric named in the design document was checked to exist in the code.
+
+### Owning the result
+
+* I can explain every design decision (computed age vs stored, append-only actions, date-range filters for index use, 404 instead of 403 across dealerships).
+* Things I chose *not* to let the AI add, to keep scope honest: authentication, a real ingestion pipeline, tracing. They are designed in the System Design Document instead.
+* *(Add here anything you changed after reviewing the code yourself.)*
