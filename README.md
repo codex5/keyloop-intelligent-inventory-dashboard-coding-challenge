@@ -6,7 +6,9 @@ A backend service that gives dealership managers a real-time view of their vehic
 
 * **Implemented layer:** backend (REST API + persistent database).
 * **Stubbed layer:** frontend, as a single static page that calls the real API, plus cURL examples and the OpenAPI contract.
-* **Design:** see [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) (architecture, data flow, technology choices, observability, assumptions).
+* **Design:** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) (also as [PDF](docs/SYSTEM_DESIGN.pdf); diagrams in [docs/diagrams](docs/diagrams/)): architecture, data flow, technology choices, observability, assumptions.
+* **Submission map:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) shows where each requirement of the brief is met.
+* **Performance:** [docs/load-test-results.md](docs/load-test-results.md), measured on 10,000 vehicles.
 
 ![Demo harness](docs/dashboard-harness.png)
 
@@ -30,6 +32,7 @@ This starts PostgreSQL and the API, applies the database migrations, loads demo 
 | `make psql` | SQL shell on the database |
 | `make down` | Stop, keep data |
 | `make reset` | Delete the database volume and start fresh |
+| `make up-obs` | Same as `up`, plus Jaeger tracing UI (http://localhost:16686) and Prometheus (http://localhost:9090) |
 
 Ports can be changed with `API_PORT=8080 DB_PORT=5433 docker compose up`. The database credentials in `docker-compose.yml` are for local development only.
 
@@ -61,7 +64,7 @@ Run the scripted tour of every endpoint against the running server:
 ./scripts/curl-examples.sh http://localhost:8000
 ```
 
-`python -m app.seed --reset` drops and reseeds the database.
+`python -m app.seed --reset` deletes all rows and reseeds the database.
 
 ### Configuration
 
@@ -74,6 +77,7 @@ Environment variables (or a `.env` file):
 | `SI_LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `SI_AUTO_CREATE_SCHEMA` | `true` | Create tables on start-up. Docker sets `false` because Alembic owns the schema. |
 | `SI_SEED_DEMO_DATA` | `false` | Docker entrypoint only: load demo data on start if the database is empty. |
+| `SI_TRACING_ENABLED` | `false` | Send OpenTelemetry traces to `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`). |
 
 ### Database migrations
 
@@ -87,7 +91,7 @@ alembic revision --autogenerate -m "describe change"  # after changing app/model
 ## Tests
 
 ```bash
-pytest            # 40 tests, ~1 s, against a throwaway SQLite file
+pytest            # 49 tests, ~2 s, against a throwaway SQLite file
 ruff check . && ruff format --check .
 ```
 
@@ -107,6 +111,11 @@ The tests run the real app against a temporary SQLite file (no mocked database),
 | `tests/test_actions_api.py` | Requirement 3: logging and persisting actions, history order, latest action is current, 409 for non-aging or sold vehicles, 404 across dealerships, payload validation, filtering by action, summary numbers. |
 | `tests/test_observability.py` | Request ids, readiness, metrics labelled by route template, published OpenAPI contract. |
 | `tests/test_migrations.py` | Alembic migrations upgrade and downgrade cleanly and match the ORM models exactly. |
+| `tests/test_tracing.py` | Each request yields one HTTP span with SQL child spans in the same trace; health and metrics are not traced; log lines carry the trace id. |
+
+Idempotency tests (in `test_actions_api.py`) cover retries, key reuse with a different body, keys across vehicles, replay after sale, and a simulated race between two identical requests.
+
+CI (`.github/workflows/ci.yml`) runs on every push: lint, tests on SQLite, migrations and tests on PostgreSQL, and a Docker Compose smoke test.
 
 ## API overview
 
@@ -121,7 +130,7 @@ All under `/api/v1`. Errors use `application/problem+json` with a `request_id`.
 | GET | `/dealerships/{id}/facets` | Makes and models in stock, for filter dropdowns |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}` | One vehicle with its current action |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Action history, newest first |
-| POST | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Log an action: `{"status": "PRICE_REDUCTION_PLANNED", "note": "...", "created_by": "..."}` |
+| POST | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Log an action: `{"status": "PRICE_REDUCTION_PLANNED", "note": "...", "created_by": "..."}`. Optional `Idempotency-Key` header: a retry with the same key returns the original action (200) instead of a duplicate. |
 | GET | `/health/live`, `/health/ready`, `/metrics` | Operations |
 
 Every vehicle in a response includes `days_in_stock`, `is_aging` and `current_action`.
@@ -138,15 +147,26 @@ app/
   models.py            SQLAlchemy models: Dealership, Vehicle, VehicleAction
   schemas.py           Pydantic request/response models (the API contract)
   observability.py     JSON logs, request ids, Prometheus metrics
+  tracing.py           OpenTelemetry tracing (FastAPI + SQLAlchemy spans)
   seed.py              Deterministic demo data
   static/index.html    Stubbed frontend (demo harness)
 migrations/            Alembic migrations (schema history)
 docker/entrypoint.sh   Container start-up: migrate, seed if empty, run
+docker/prometheus.yml  Prometheus scrape config (observability add-on)
+docker-compose.observability.yml  Jaeger + Prometheus add-on
+.github/workflows/ci.yml
 Dockerfile, docker-compose.yml, Makefile
 docs/
-  SYSTEM_DESIGN.md     System design document
-  openapi.json         Exported API contract
-scripts/curl-examples.sh
+  SYSTEM_DESIGN.md/.pdf   System design document
+  diagrams/               Every diagram as PNG and SVG
+  load-test-results.md    Measured performance
+  SUBMISSION_CHECKLIST.md Where each requirement of the brief is met
+  VIDEO_SCRIPT.md         Suggested structure for the video
+  openapi.json            Exported API contract
+scripts/
+  curl-examples.sh        Tour of every endpoint
+  load_test.py            Load test
+  build_design_pdf.py     Rebuilds docs/SYSTEM_DESIGN.pdf
 tests/
 ```
 
@@ -177,6 +197,8 @@ The work was delegated to an AI coding agent (Claude, running in Claude Code) as
 * **Lint as a second reviewer.** Ruff flagged outdated FastAPI dependency style and unused variables; these were fixed rather than suppressed.
 * **Docker stack verified end to end.** Built the image, started the stack from an empty volume, confirmed migrations ran and 120 vehicles loaded, ran the cURL tour against PostgreSQL, restarted to confirm demo data is not loaded twice, and ran the full test suite against PostgreSQL as well as SQLite. A schema-drift test was checked by deliberately adding an index to the model: the test failed as intended. The seed script was also found printing the database password in logs, which was masked.
 * **Checking the diff, not just the test result.** The first "tests pass on PostgreSQL" run was a false positive: a scripted edit to `tests/conftest.py` had silently not applied, so the suite was still using SQLite. Reviewing the commit's file list showed `conftest.py` missing; after fixing it, a row count in the test database confirmed the suite really ran on PostgreSQL.
+* **Bug found while adding tracing.** The test proving log lines carry the trace id passed alone but failed in the full suite. Cause: running Alembic in-process (the migration test) silently disabled every existing logger, a default of Python's `fileConfig`. Fixed in `migrations/env.py` with `disable_existing_loggers=False`.
+* **Performance claims measured, not assumed.** A load test on 10,000 vehicles plus `EXPLAIN ANALYZE` showed the database query takes 0.2 ms and the limit is Python CPU per worker. The design doc's scaling section was written from those numbers.
 * **Visual check.** The demo page was rendered in a headless browser and the screenshot reviewed (`docs/dashboard-harness.png`).
 * **Docs checked against code.** Every endpoint, index and metric named in the design document was checked to exist in the code.
 

@@ -16,12 +16,13 @@ from app.observability import (
     metrics_response,
     request_id_var,
 )
+from app.tracing import setup_tracing
 
 log = logging.getLogger("app")
 STATIC = Path(__file__).parent / "static"
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, span_exporter=None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     engine = make_engine(settings.database_url)
@@ -45,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.add_middleware(RequestContextMiddleware)
+    # Added after the request middleware so the trace span wraps it and logs carry trace_id.
+    app.state.tracer_provider = setup_tracing(app, engine, settings, span_exporter)
     app.include_router(router)
 
     @app.exception_handler(DomainError)

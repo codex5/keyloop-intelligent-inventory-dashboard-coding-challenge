@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_service, get_session
@@ -25,6 +25,10 @@ Service = Annotated[InventoryService, Depends(get_service)]
 _settings = get_settings()
 
 ERRORS = {404: {"model": ProblemDetail}, 409: {"model": ProblemDetail}}
+ACTION_ERRORS = {
+    **ERRORS,
+    200: {"model": ActionOut, "description": "Replay of an already-processed Idempotency-Key"},
+}
 ActionFilter = Literal[tuple([s.value for s in ActionStatus] + [NO_ACTION])]  # type: ignore[misc]
 
 
@@ -134,10 +138,27 @@ def list_actions(dealership_id: int, vehicle_id: int, service: Service) -> list[
     "/dealerships/{dealership_id}/vehicles/{vehicle_id}/actions",
     response_model=ActionOut,
     status_code=status.HTTP_201_CREATED,
-    responses=ERRORS,
+    responses=ACTION_ERRORS,
     summary="Log a status or proposed action for an aging vehicle",
 )
 def log_action(
-    dealership_id: int, vehicle_id: int, body: ActionCreate, service: Service
+    dealership_id: int,
+    vehicle_id: int,
+    body: ActionCreate,
+    service: Service,
+    response: Response,
+    idempotency_key: Annotated[
+        str | None,
+        Header(
+            min_length=1,
+            max_length=100,
+            description="Optional. Retrying with the same key returns the original action "
+            "(200, Idempotent-Replayed: true) instead of logging a duplicate.",
+        ),
+    ] = None,
 ) -> ActionOut:
-    return service.log_action(dealership_id, vehicle_id, body)
+    action, created = service.log_action(dealership_id, vehicle_id, body, idempotency_key)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        response.headers["Idempotent-Replayed"] = "true"
+    return action

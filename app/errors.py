@@ -15,3 +15,8 @@ class NotFound(DomainError):
 class Conflict(DomainError):
     status_code = 409
     title = "Conflict"
+
+
+class IdempotencyMismatch(DomainError):
+    status_code = 422
+    title = "Idempotency key reused"

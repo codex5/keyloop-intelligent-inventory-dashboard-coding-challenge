@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import Select, and_, case, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.domain import aging
@@ -133,10 +134,25 @@ class InventoryRepository:
             )
         )
 
-    def add_action(self, action: VehicleAction) -> VehicleAction:
-        self.session.add(action)
-        self.session.flush()
+    def add_action(self, action: VehicleAction) -> VehicleAction | None:
+        """Insert an action. Returns None if a concurrent request already inserted one with
+        the same idempotency key (unique constraint), leaving the transaction usable."""
+        try:
+            with self.session.begin_nested():  # SAVEPOINT, so only this insert rolls back
+                self.session.add(action)
+                self.session.flush()
+        except IntegrityError:
+            if action.idempotency_key is None:
+                raise
+            return None
         return action
+
+    def find_action_by_key(self, vehicle_id: int, key: str) -> VehicleAction | None:
+        return self.session.scalar(
+            select(VehicleAction).where(
+                VehicleAction.vehicle_id == vehicle_id, VehicleAction.idempotency_key == key
+            )
+        )
 
     def facets(self, dealership_id: int) -> list[tuple[str, str, int]]:
         rows = self.session.execute(

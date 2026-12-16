@@ -1,14 +1,18 @@
-.PHONY: up down reset logs seed psql test
+.PHONY: up up-obs down reset logs seed psql test
 
 up:        ## Build and start Postgres + API with demo data (http://localhost:8000)
 	docker compose up --build -d
 	@echo "API: http://localhost:8000  (docs at /docs)"
 
-down:      ## Stop the stack, keep the data
-	docker compose down
+up-obs:    ## Same as up, plus Jaeger (http://localhost:16686) and Prometheus (http://localhost:9090)
+	docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build -d
+	@echo "API: http://localhost:8000  Jaeger: http://localhost:16686  Prometheus: http://localhost:9090"
+
+down:      ## Stop the stack (including the observability add-on), keep the data
+	docker compose -f docker-compose.yml -f docker-compose.observability.yml down
 
 reset:     ## Stop the stack and delete the database, then start fresh
-	docker compose down -v
+	docker compose -f docker-compose.yml -f docker-compose.observability.yml down -v
 	docker compose up --build -d
 
 logs:      ## Follow API logs

@@ -8,7 +8,8 @@ A service that gives dealership managers a live view of their vehicle stock, fla
 |---|---|
 | Layer implemented | **Backend** (REST API and persistent database) |
 | Layer stubbed | Frontend: a single static HTML page served by the API (`/`), plus cURL examples and an OpenAPI contract |
-| Stack | Python 3.11+, FastAPI, SQLAlchemy 2, SQLite (Postgres in production), Prometheus client |
+| Stack | Python 3.11+, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL (SQLite for zero-setup runs), Prometheus, OpenTelemetry, Docker Compose, GitHub Actions |
+| Diagrams as images | [`docs/diagrams/`](diagrams/) (PNG and SVG of every diagram below) |
 
 ---
 
@@ -58,15 +59,17 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    H["Demo harness<br/>static index.html at /"] --> A
-    C["cURL script / Swagger UI at /docs"] --> A
-    T["pytest suite<br/>(TestClient)"] --> A
+    H["Demo harness<br/>static index.html at /"] --> R
+    C["cURL script / Swagger UI at /docs"] --> R
+    T["pytest suite<br/>(TestClient)"] --> R
     subgraph A["FastAPI app (app/)"]
         R["api/routes.py"] --> S["services.py"] --> P["repository.py"]
         S --> D["domain/aging.py<br/>(pure functions)"]
-        M["observability.py<br/>middleware + /metrics"]
+        M["observability.py + tracing.py<br/>JSON logs, /metrics, OTel spans"]
     end
-    P --> DB[("SQLite file<br/>smart_inventory.db")]
+    P --> DB[("PostgreSQL (Docker)<br/>or SQLite file")]
+    M -.->|OTLP| J["Jaeger"]
+    PR["Prometheus"] -.->|scrape /metrics| M
 ```
 
 The code follows the same layering as the target. `docker compose up` already runs it against PostgreSQL with Alembic migrations, so moving to production is mainly putting the service behind the gateway. No layer has to be rewritten.
@@ -164,10 +167,12 @@ sequenceDiagram
     participant API as API layer
     participant S as InventoryService
     participant DB as Database
-    U->>API: POST /dealerships/1/vehicles/58/actions {status, note, created_by}
+    U->>API: POST /dealerships/1/vehicles/58/actions {status, note, created_by}<br/>Idempotency-Key: k1 (optional)
     API->>API: validate body (enum status, note ≤ 2000, created_by non-blank) → 422 if invalid
-    API->>S: log_action(1, 58, cmd)
+    API->>S: log_action(1, 58, cmd, key=k1)
     S->>DB: load vehicle 58 scoped to dealership 1 → 404 if absent
+    S->>DB: action with key k1 already on vehicle 58?
+    Note over S,DB: found + same body → 200 replay<br/>found + different body → 422
     S->>S: SOLD? → 409. Not aging? → 409
     S->>DB: INSERT vehicle_actions (... days_in_stock_at_action)
     S->>S: metric inventory_actions_logged_total++, JSON log line
@@ -191,6 +196,8 @@ The DMS remains the system of record for stock. A consumer subscribes to `Vehicl
 | **Alembic** | Versioned schema migrations. A test checks the migrations produce exactly the schema the ORM models describe, so the two cannot drift. |
 | **Docker Compose** | One command starts PostgreSQL and the API with migrated schema and demo data, matching production more closely than SQLite. |
 | **SQLite (local) → PostgreSQL (Docker, prod)** | SQLite means `pip install` then run, nothing else. Postgres in production for concurrency, read replicas and managed backups. Queries avoid dialect-specific date maths (age is converted to date bounds in Python) so they run unchanged on both. |
+| **OpenTelemetry** | Vendor-neutral tracing standard; auto-instrumentation for FastAPI and SQLAlchemy gives request and SQL spans with no hand-written span code. Jaeger locally, any OTLP backend in production. |
+| **GitHub Actions** | CI on every push and pull request: lint, tests on SQLite and PostgreSQL, migrations up and down, Docker smoke test. |
 | **prometheus-client** | De facto standard metrics format; scraped by Prometheus, Grafana Agent, Datadog, etc. |
 | **pytest + FastAPI TestClient** | Fast in-process API tests against a real (temporary) SQLite database, not mocks, so SQL is exercised too. |
 | **Ruff** | Lint and format in one fast tool. |
@@ -202,13 +209,13 @@ The DMS remains the system of record for stock. A consumer subscribes to `Vehicl
 
 **Scalability.** The service is stateless; scale horizontally behind the gateway. Reads dominate (dashboards refresh often, actions are rare), so production routes list/summary queries to a read replica. All lists are paginated (max page size 100). A dealership holds hundreds to low thousands of vehicles, so dealership-scoped indexed queries stay in single-digit milliseconds; a group-wide view across many dealerships would add a materialised summary table refreshed on stock events.
 
-**Performance.** Age filters become `stocked_on` range predicates on `(dealership_id, stocked_on)`. "Latest action" uses `MAX(id) GROUP BY vehicle_id` over an index instead of N+1 queries. If summary becomes hot, cache it per dealership for ~60 seconds (aging only changes daily and on writes).
+**Performance.** Measured, not assumed: see [load-test-results.md](load-test-results.md). With 10,000 vehicles in PostgreSQL a single request takes about 12 ms (p50) end to end, the aging-stock query executes in 0.2 ms, and one single-worker container serves about 100-140 requests/s before queueing, with zero errors. The limit is Python CPU per worker, not the database, so the scaling lever is more replicas. Age filters become `stocked_on` range predicates on `(dealership_id, stocked_on)`. "Latest action" uses `MAX(id) GROUP BY vehicle_id` over an index instead of N+1 queries. If summary becomes hot, cache it per dealership for ~60 seconds (aging only changes daily and on writes).
 
-**Reliability.** Liveness (`/health/live`) and readiness (`/health/ready`, checks the DB) probes for Kubernetes. Each request runs in one transaction that rolls back on error. Writes are append-only inserts, so retries cannot corrupt state; a client-supplied `Idempotency-Key` header is the next step to stop duplicate entries on retry.
+**Reliability.** Liveness (`/health/live`) and readiness (`/health/ready`, checks the DB) probes for Kubernetes. Each request runs in one transaction that rolls back on error. Writes are append-only inserts, so retries cannot corrupt state. **Retry safety is implemented:** `POST .../actions` accepts an `Idempotency-Key` header. A retry with the same key and body returns the original action (`200`, `Idempotent-Replayed: true`) instead of a duplicate; the same key with a different body is rejected (`422`). A unique constraint on `(vehicle_id, idempotency_key)` makes this hold even when two identical requests race; the loser's insert is rolled back to a savepoint and it returns the winner's action. The Docker stack waits on database health checks before starting the API, and the API container has its own health check.
 
 **Security.** Every query is scoped by `dealership_id`, and a vehicle requested under the wrong dealership returns 404 (not 403) so existence is not leaked. In production the dealership list comes from the authenticated user's token claims, and `created_by` comes from the token instead of the request body.
 
-**Maintainability.** Clear layers (routes → service → repository, plus pure domain rules); config via environment; strict typing; Ruff; tests describe behaviour in business language.
+**Maintainability.** Clear layers (routes → service → repository, plus pure domain rules); config via environment; strict typing; Ruff; tests describe behaviour in business language. Schema changes go through versioned Alembic migrations, and a test fails if migrations and models drift. **CI** (`.github/workflows/ci.yml`) runs lint and the test suite on SQLite, the suite plus an upgrade/downgrade of all migrations on PostgreSQL, and a Docker Compose smoke test that starts the stack and calls every endpoint.
 
 ---
 
@@ -217,11 +224,11 @@ The DMS remains the system of record for stock. A consumer subscribes to `Vehicl
 | Signal | Implementation now | Production |
 |---|---|---|
 | **Logs** | One JSON object per line on stdout: timestamp, level, logger, message, `request_id`, plus context (route, status, `duration_ms`, `dealership_id`, `vehicle_id`, `action_status`). Access log per request; business log per action. | Shipped by the platform (Fluent Bit → Loki/ELK/CloudWatch). No PII beyond the acting user's id. |
-| **Correlation** | `X-Request-ID` taken from the caller or generated, echoed in the response header, included in every log line and in error bodies. | Replaced/extended by W3C `traceparent` with OpenTelemetry. |
+| **Correlation** | `X-Request-ID` taken from the caller or generated, echoed in the response header, included in every log line and in error bodies. When tracing is on, every log line also carries `trace_id` and `span_id`, so a log line links straight to its trace. | Same; `traceparent` propagates across services. |
 | **Metrics** | `/metrics` (Prometheus): `http_requests_total{method,route,status}`, `http_request_duration_seconds{method,route}` histogram, `inventory_actions_logged_total{status}`. Labels use the route template (`/dealerships/{dealership_id}/...`) so cardinality stays bounded. | Dashboards: RED per route, p95 latency, 5xx rate. Business: aging stock count and value per dealership (exported from summary as a gauge), actions per day. |
-| **Tracing** | Not wired, to keep the challenge dependency-light. | `opentelemetry-instrumentation-fastapi` and `-sqlalchemy` export spans via OTLP to Tempo/Jaeger; trace id joins logs. |
+| **Tracing** | OpenTelemetry (`app/tracing.py`), enabled with `SI_TRACING_ENABLED=true`: one server span per request (named by route) with a child span for every SQL statement, exported over OTLP. `make up-obs` starts Jaeger (UI on :16686) and Prometheus (:9090) alongside the stack. Health and metrics endpoints are not traced. | Export to an OTel Collector then Tempo/Jaeger; sample about 10% of traces plus all errors (tracing costs about 15-25% throughput at saturation unsampled, see load test). |
 | **Health** | `/health/live`, `/health/ready`. | Kubernetes probes; synthetic check on `/summary`. |
-| **Alerts** | n/a | 5xx rate > 1% for 5 min; p95 > 500 ms; readiness failing; business alert when a dealership's aging-without-action count grows for 3 days. |
+| **Alerts** | Not configured locally. | 5xx rate > 1% for 5 min; p95 > 500 ms; readiness failing; business alert when a dealership's aging-without-action count grows for 3 days. |
 
 ---
 

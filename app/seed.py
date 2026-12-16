@@ -10,7 +10,7 @@ import argparse
 import random
 from datetime import timedelta
 
-from sqlalchemy import delete, func, inspect, make_url, select
+from sqlalchemy import delete, func, inspect, make_url, select, text
 
 from app import clock
 from app.config import get_settings
@@ -47,8 +47,12 @@ def seed(reset: bool = False, vehicles_per_dealer: int = 60) -> None:
 
     with factory() as s:
         if reset:
-            for table in (VehicleAction, Vehicle, Dealership):
-                s.execute(delete(table))
+            if engine.dialect.name == "postgresql":
+                # Restart ids too, so dealership 1 is always the first demo dealership.
+                s.execute(text("TRUNCATE vehicle_actions, vehicles, dealerships RESTART IDENTITY"))
+            else:
+                for table in (VehicleAction, Vehicle, Dealership):
+                    s.execute(delete(table))
             s.commit()
         if s.scalar(select(func.count()).select_from(Dealership)):
             print("Database already has data; use --reset to start again.")

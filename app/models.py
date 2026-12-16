@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, Enum, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Date, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime
@@ -69,7 +69,12 @@ class VehicleAction(Base):
     """Append-only log of statuses / proposed actions. The latest row is the current one."""
 
     __tablename__ = "vehicle_actions"
-    __table_args__ = (Index("ix_actions_vehicle_id", "vehicle_id", "id"),)
+    __table_args__ = (
+        Index("ix_actions_vehicle_id", "vehicle_id", "id"),
+        # A client retrying the same request (same Idempotency-Key) must not create a
+        # second action. Unique per vehicle; NULLs (no key sent) are not constrained.
+        UniqueConstraint("vehicle_id", "idempotency_key", name="uq_actions_vehicle_idem_key"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     vehicle_id: Mapped[int] = mapped_column(ForeignKey("vehicles.id"))
@@ -80,5 +85,6 @@ class VehicleAction(Base):
     # Snapshot of how old the vehicle was when the action was logged: useful for
     # later analysis ("how long do we wait before reducing price?").
     days_in_stock_at_action: Mapped[int] = mapped_column(Integer)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     vehicle: Mapped[Vehicle] = relationship(back_populates="actions")

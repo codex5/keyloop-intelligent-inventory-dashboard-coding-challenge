@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     # Create tables on start-up (handy for SQLite). Set false where Alembic owns the schema.
     auto_create_schema: bool = True
     log_level: str = "INFO"
+    service_name: str = "smart-inventory"
+    # OpenTelemetry tracing; see app/tracing.py.
+    tracing_enabled: bool = False
     default_page_size: int = 25
     max_page_size: int = 100
 

@@ -5,7 +5,7 @@ from datetime import date
 
 from app import clock
 from app.domain import aging
-from app.errors import Conflict, NotFound
+from app.errors import Conflict, IdempotencyMismatch, NotFound
 from app.models import Vehicle, VehicleAction, VehicleStatus
 from app.observability import ACTIONS_LOGGED
 from app.repository import NO_ACTION, InventoryRepository, VehicleFilter
@@ -115,8 +115,39 @@ class InventoryService:
         v = self._require_vehicle(dealership_id, vehicle_id)
         return [ActionOut.model_validate(a) for a in self.repo.list_actions(v.id)]
 
-    def log_action(self, dealership_id: int, vehicle_id: int, cmd: ActionCreate) -> ActionOut:
+    @staticmethod
+    def _same_request(existing: VehicleAction, cmd: ActionCreate) -> bool:
+        return (existing.status, existing.note, existing.created_by) == (
+            cmd.status,
+            cmd.note or None,
+            cmd.created_by,
+        )
+
+    def _replay(self, existing: VehicleAction, cmd: ActionCreate, key: str) -> ActionOut:
+        if not self._same_request(existing, cmd):
+            raise IdempotencyMismatch(
+                f"Idempotency-Key '{key}' was already used for a different action on this "
+                "vehicle. Use a new key for a new action."
+            )
+        log.info("idempotent replay", extra={"action_id": existing.id, "idempotency_key": key})
+        return ActionOut.model_validate(existing)
+
+    def log_action(
+        self,
+        dealership_id: int,
+        vehicle_id: int,
+        cmd: ActionCreate,
+        idempotency_key: str | None = None,
+    ) -> tuple[ActionOut, bool]:
+        """Log an action. Returns (action, created). created is False for a replayed
+        request with an Idempotency-Key that was already processed."""
         v = self._require_vehicle(dealership_id, vehicle_id)
+        # A replay returns the original result even if the vehicle has since changed
+        # (sold, say): the client is asking "did my earlier request succeed?".
+        if idempotency_key:
+            existing = self.repo.find_action_by_key(v.id, idempotency_key)
+            if existing:
+                return self._replay(existing, cmd, idempotency_key), False
         if v.status == VehicleStatus.SOLD:
             raise Conflict(f"Vehicle {vehicle_id} is sold; actions can no longer be logged.")
         if not aging.is_aging(v.stocked_on, self.today, self.threshold):
@@ -133,8 +164,12 @@ class InventoryService:
                 created_by=cmd.created_by,
                 created_at=clock.now(),
                 days_in_stock_at_action=aging.days_in_stock(v.stocked_on, self.today),
+                idempotency_key=idempotency_key,
             )
         )
+        if action is None:  # lost a race with an identical concurrent request
+            existing = self.repo.find_action_by_key(v.id, idempotency_key)  # type: ignore[arg-type]
+            return self._replay(existing, cmd, idempotency_key), False  # type: ignore[arg-type]
         ACTIONS_LOGGED.labels(status=cmd.status.value).inc()
         log.info(
             "vehicle action logged",
@@ -145,4 +180,4 @@ class InventoryService:
                 "action_id": action.id,
             },
         )
-        return ActionOut.model_validate(action)
+        return ActionOut.model_validate(action), True

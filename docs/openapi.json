@@ -639,6 +639,26 @@
                             "type": "integer",
                             "title": "Vehicle Id"
                         }
+                    },
+                    {
+                        "name": "idempotency-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "description": "Optional. Retrying with the same key returns the original action (200, Idempotent-Replayed: true) instead of logging a duplicate.",
+                            "title": "Idempotency-Key"
+                        },
+                        "description": "Optional. Retrying with the same key returns the original action (200, Idempotent-Replayed: true) instead of logging a duplicate."
                     }
                 ],
                 "requestBody": {
@@ -681,6 +701,16 @@
                             }
                         },
                         "description": "Conflict"
+                    },
+                    "200": {
+                        "description": "Replay of an already-processed Idempotency-Key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ActionOut"
+                                }
+                            }
+                        }
                     },
                     "422": {
                         "description": "Validation Error",

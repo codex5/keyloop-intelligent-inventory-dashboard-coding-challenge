@@ -125,3 +125,85 @@ def test_action_timestamps_are_timezone_aware_when_read_back(client, dealers, ma
     post_action(client, a, v)
     stored = client.get(f"/api/v1/dealerships/{a}/vehicles/{v}/actions").json()[0]
     assert stored["created_at"].endswith(("Z", "+00:00"))
+
+
+# -- retry safety (Idempotency-Key) ---------------------------------------------------
+
+
+def post_with_key(client, dealer, vehicle, key, **body):
+    payload = {"status": "PRICE_REDUCTION_PLANNED", "created_by": "manager@dealer.test"}
+    payload.update(body)
+    return client.post(
+        f"/api/v1/dealerships/{dealer}/vehicles/{vehicle}/actions",
+        json=payload,
+        headers={"Idempotency-Key": key},
+    )
+
+
+def test_retry_with_same_idempotency_key_does_not_duplicate(client, dealers, make_vehicle):
+    a, _ = dealers
+    v = make_vehicle(a, 120)
+    first = post_with_key(client, a, v, "req-1")
+    retry = post_with_key(client, a, v, "req-1")
+    assert first.status_code == 201
+    assert retry.status_code == 200
+    assert retry.headers["idempotent-replayed"] == "true"
+    assert retry.json()["id"] == first.json()["id"]
+    assert len(client.get(f"/api/v1/dealerships/{a}/vehicles/{v}/actions").json()) == 1
+
+
+def test_reusing_a_key_for_a_different_action_is_rejected(client, dealers, make_vehicle):
+    a, _ = dealers
+    v = make_vehicle(a, 120)
+    post_with_key(client, a, v, "req-1")
+    r = post_with_key(client, a, v, "req-1", status="SEND_TO_AUCTION")
+    assert r.status_code == 422
+    assert "Idempotency-Key" in r.json()["detail"]
+
+
+def test_same_key_on_different_vehicles_is_independent(client, dealers, make_vehicle):
+    a, _ = dealers
+    v1, v2 = make_vehicle(a, 120), make_vehicle(a, 130)
+    assert post_with_key(client, a, v1, "req-1").status_code == 201
+    assert post_with_key(client, a, v2, "req-1").status_code == 201
+
+
+def test_replay_still_succeeds_after_vehicle_is_sold(client, db, dealers, make_vehicle):
+    from app.models import Vehicle, VehicleStatus
+
+    a, _ = dealers
+    v = make_vehicle(a, 120)
+    first = post_with_key(client, a, v, "req-1").json()
+    db.get(Vehicle, v).status = VehicleStatus.SOLD
+    db.commit()
+    retry = post_with_key(client, a, v, "req-1")
+    assert retry.status_code == 200 and retry.json()["id"] == first["id"]
+
+
+def test_concurrent_duplicate_insert_is_resolved_as_replay(
+    client, dealers, make_vehicle, monkeypatch
+):
+    """Simulate losing the race: the key check finds nothing, but the insert collides."""
+    from app.repository import InventoryRepository
+
+    a, _ = dealers
+    v = make_vehicle(a, 120)
+    first = post_with_key(client, a, v, "race").json()
+    original = InventoryRepository.find_action_by_key
+    calls = {"n": 0}
+
+    def miss_once(self, vehicle_id, key):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else original(self, vehicle_id, key)
+
+    monkeypatch.setattr(InventoryRepository, "find_action_by_key", miss_once)
+    r = post_with_key(client, a, v, "race")
+    assert r.status_code == 200 and r.json()["id"] == first["id"]
+    assert len(client.get(f"/api/v1/dealerships/{a}/vehicles/{v}/actions").json()) == 1
+
+
+def test_actions_without_a_key_are_not_deduplicated(client, dealers, make_vehicle):
+    a, _ = dealers
+    v = make_vehicle(a, 120)
+    assert post_action(client, a, v).status_code == 201
+    assert post_action(client, a, v).status_code == 201
