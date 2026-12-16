@@ -6,12 +6,138 @@
         "version": "1.0.0"
     },
     "paths": {
+        "/api/v1/auth/login": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Exchange email and password for an access token",
+                "operationId": "login_api_v1_auth_login_post",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LoginRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoginResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "423": {
+                        "description": "Locked",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/logout": {
+            "post": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Revoke the access token used for this request",
+                "operationId": "logout_api_v1_auth_logout_post",
+                "responses": {
+                    "204": {
+                        "description": "Successful Response"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/auth/me": {
+            "get": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "The signed-in user and the dealerships they can see",
+                "operationId": "me_api_v1_auth_me_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ]
+            }
+        },
         "/api/v1/dealerships": {
             "get": {
                 "tags": [
                     "inventory"
                 ],
-                "summary": "List Dealerships",
+                "summary": "Dealerships the signed-in user can see",
                 "operationId": "list_dealerships_api_v1_dealerships_get",
                 "responses": {
                     "200": {
@@ -27,8 +153,23 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ]
             }
         },
         "/api/v1/dealerships/{dealership_id}/vehicles": {
@@ -38,6 +179,11 @@
                 ],
                 "summary": "List and filter a dealership's inventory",
                 "operationId": "list_vehicles_api_v1_dealerships__dealership_id__vehicles_get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -224,6 +370,16 @@
                             }
                         }
                     },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
                     "404": {
                         "content": {
                             "application/json": {
@@ -264,6 +420,11 @@
                 ],
                 "summary": "Aging stock, oldest first (shortcut for /vehicles?aging=true)",
                 "operationId": "aging_stock_api_v1_dealerships__dealership_id__aging_stock_get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -309,6 +470,16 @@
                             }
                         }
                     },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
                     "404": {
                         "content": {
                             "application/json": {
@@ -349,6 +520,11 @@
                 ],
                 "summary": "Headline numbers for the dashboard",
                 "operationId": "summary_api_v1_dealerships__dealership_id__summary_get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -370,6 +546,16 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -411,6 +597,11 @@
                 ],
                 "summary": "Makes and models in stock, for populating filter dropdowns",
                 "operationId": "facets_api_v1_dealerships__dealership_id__facets_get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -436,6 +627,16 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -477,6 +678,11 @@
                 ],
                 "summary": "Get Vehicle",
                 "operationId": "get_vehicle_api_v1_dealerships__dealership_id__vehicles__vehicle_id__get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -507,6 +713,16 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -548,6 +764,11 @@
                 ],
                 "summary": "Action history for a vehicle, newest first",
                 "operationId": "list_actions_api_v1_dealerships__dealership_id__vehicles__vehicle_id__actions_get",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -582,6 +803,16 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -621,6 +852,11 @@
                 ],
                 "summary": "Log a status or proposed action for an aging vehicle",
                 "operationId": "log_action_api_v1_dealerships__dealership_id__vehicles__vehicle_id__actions_post",
+                "security": [
+                    {
+                        "HTTPBearer": []
+                    }
+                ],
                 "parameters": [
                     {
                         "name": "dealership_id",
@@ -681,6 +917,16 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -782,21 +1028,15 @@
                             }
                         ],
                         "title": "Note"
-                    },
-                    "created_by": {
-                        "type": "string",
-                        "maxLength": 120,
-                        "minLength": 1,
-                        "title": "Created By",
-                        "description": "Who logged the action. Stands in for the authenticated user."
                     }
                 },
+                "additionalProperties": false,
                 "type": "object",
                 "required": [
-                    "status",
-                    "created_by"
+                    "status"
                 ],
-                "title": "ActionCreate"
+                "title": "ActionCreate",
+                "description": "Who logged the action is taken from the access token, never from the body."
             },
             "ActionOut": {
                 "properties": {
@@ -964,6 +1204,57 @@
                 ],
                 "title": "InventorySummary"
             },
+            "LoginRequest": {
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "maxLength": 254,
+                        "minLength": 3,
+                        "title": "Email"
+                    },
+                    "password": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "title": "Password"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "email",
+                    "password"
+                ],
+                "title": "LoginRequest"
+            },
+            "LoginResponse": {
+                "properties": {
+                    "access_token": {
+                        "type": "string",
+                        "title": "Access Token"
+                    },
+                    "token_type": {
+                        "type": "string",
+                        "title": "Token Type",
+                        "default": "bearer"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Expires At"
+                    },
+                    "user": {
+                        "$ref": "#/components/schemas/UserOut"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "access_token",
+                    "expires_at",
+                    "user"
+                ],
+                "title": "LoginResponse"
+            },
             "MakeFacet": {
                 "properties": {
                     "make": {
@@ -1045,6 +1336,43 @@
                     "price_asc"
                 ],
                 "title": "SortOrder"
+            },
+            "UserOut": {
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "title": "Id"
+                    },
+                    "email": {
+                        "type": "string",
+                        "title": "Email"
+                    },
+                    "display_name": {
+                        "type": "string",
+                        "title": "Display Name"
+                    },
+                    "role": {
+                        "type": "string",
+                        "title": "Role"
+                    },
+                    "dealership_ids": {
+                        "items": {
+                            "type": "integer"
+                        },
+                        "type": "array",
+                        "title": "Dealership Ids",
+                        "description": "Dealerships this user may see. A group admin sees all of them."
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "email",
+                    "display_name",
+                    "role",
+                    "dealership_ids"
+                ],
+                "title": "UserOut"
             },
             "ValidationError": {
                 "properties": {
@@ -1236,6 +1564,13 @@
                     "SOLD"
                 ],
                 "title": "VehicleStatus"
+            }
+        },
+        "securitySchemes": {
+            "HTTPBearer": {
+                "type": "http",
+                "description": "Access token from POST /api/v1/auth/login",
+                "scheme": "bearer"
             }
         }
     }

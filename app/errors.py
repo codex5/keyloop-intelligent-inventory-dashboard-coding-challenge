@@ -20,3 +20,13 @@ class Conflict(DomainError):
 class IdempotencyMismatch(DomainError):
     status_code = 422
     title = "Idempotency key reused"
+
+
+class Unauthorized(DomainError):
+    status_code = 401
+    title = "Unauthorized"
+
+
+class Locked(DomainError):
+    status_code = 423
+    title = "Account temporarily locked"

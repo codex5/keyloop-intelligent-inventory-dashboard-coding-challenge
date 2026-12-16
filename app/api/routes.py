@@ -1,12 +1,11 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
-from sqlalchemy.orm import Session
 
-from app.api.deps import get_service, get_session
+from app.api.deps import get_service
 from app.config import get_settings
 from app.models import ActionStatus, VehicleStatus
-from app.repository import NO_ACTION, InventoryRepository, VehicleFilter
+from app.repository import NO_ACTION, VehicleFilter
 from app.schemas import (
     ActionCreate,
     ActionOut,
@@ -20,7 +19,8 @@ from app.schemas import (
 )
 from app.services import InventoryService
 
-router = APIRouter(prefix="/api/v1", tags=["inventory"])
+# Every route here needs a valid access token (via get_service -> get_current_user).
+router = APIRouter(prefix="/api/v1", tags=["inventory"], responses={401: {"model": ProblemDetail}})
 Service = Annotated[InventoryService, Depends(get_service)]
 _settings = get_settings()
 
@@ -32,9 +32,13 @@ ACTION_ERRORS = {
 ActionFilter = Literal[tuple([s.value for s in ActionStatus] + [NO_ACTION])]  # type: ignore[misc]
 
 
-@router.get("/dealerships", response_model=list[DealershipOut])
-def list_dealerships(session: Annotated[Session, Depends(get_session)]):
-    return InventoryRepository(session).list_dealerships()
+@router.get(
+    "/dealerships",
+    response_model=list[DealershipOut],
+    summary="Dealerships the signed-in user can see",
+)
+def list_dealerships(service: Service):
+    return service.list_dealerships()
 
 
 @router.get(

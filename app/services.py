@@ -4,9 +4,10 @@ import logging
 from datetime import date
 
 from app import clock
+from app.auth import CurrentUser
 from app.domain import aging
 from app.errors import Conflict, IdempotencyMismatch, NotFound
-from app.models import Vehicle, VehicleAction, VehicleStatus
+from app.models import Dealership, Vehicle, VehicleAction, VehicleStatus
 from app.observability import ACTIONS_LOGGED
 from app.repository import NO_ACTION, InventoryRepository, VehicleFilter
 from app.schemas import (
@@ -23,14 +24,19 @@ log = logging.getLogger("app.inventory")
 
 
 class InventoryService:
-    def __init__(self, repo: InventoryRepository, today: date, threshold_days: int):
+    def __init__(
+        self, repo: InventoryRepository, today: date, threshold_days: int, user: CurrentUser
+    ):
         self.repo = repo
         self.today = today
         self.threshold = threshold_days
+        self.user = user
 
     # -- helpers ---------------------------------------------------------------------
     def _require_dealership(self, dealership_id: int) -> None:
-        if self.repo.get_dealership(dealership_id) is None:
+        # A dealership the user may not see is reported exactly like one that does not
+        # exist, so the API never confirms which dealership ids are real.
+        if not self.user.can_see(dealership_id) or self.repo.get_dealership(dealership_id) is None:
             raise NotFound(f"Dealership {dealership_id} does not exist.")
 
     def _require_vehicle(self, dealership_id: int, vehicle_id: int) -> Vehicle:
@@ -60,6 +66,9 @@ class InventoryService:
         )
 
     # -- queries ---------------------------------------------------------------------
+    def list_dealerships(self) -> list[Dealership]:
+        return [d for d in self.repo.list_dealerships() if self.user.can_see(d.id)]
+
     def search(
         self,
         dealership_id: int,
@@ -117,11 +126,7 @@ class InventoryService:
 
     @staticmethod
     def _same_request(existing: VehicleAction, cmd: ActionCreate) -> bool:
-        return (existing.status, existing.note, existing.created_by) == (
-            cmd.status,
-            cmd.note or None,
-            cmd.created_by,
-        )
+        return (existing.status, existing.note) == (cmd.status, cmd.note or None)
 
     def _replay(self, existing: VehicleAction, cmd: ActionCreate, key: str) -> ActionOut:
         if not self._same_request(existing, cmd):
@@ -161,7 +166,7 @@ class InventoryService:
                 vehicle_id=v.id,
                 status=cmd.status,
                 note=cmd.note or None,
-                created_by=cmd.created_by,
+                created_by=self.user.email,
                 created_at=clock.now(),
                 days_in_stock_at_action=aging.days_in_stock(v.stocked_on, self.today),
                 idempotency_key=idempotency_key,
@@ -178,6 +183,7 @@ class InventoryService:
                 "vehicle_id": v.id,
                 "action_status": cmd.status.value,
                 "action_id": action.id,
+                "user_id": self.user.id,
             },
         )
         return ActionOut.model_validate(action), True

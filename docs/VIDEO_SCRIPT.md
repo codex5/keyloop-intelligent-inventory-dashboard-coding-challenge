@@ -25,6 +25,7 @@ A suggested structure that covers the five points the brief asks for. Speak in y
 - `app/domain/aging.py`: the business rule in pure functions, unit tested at the 90/91-day boundary.
 - `app/repository.py`: every query scoped by dealership; latest action via one grouped subquery, no N+1.
 - Idempotency-Key: show the race-safe handling and its test.
+- Authentication: opaque tokens stored as hashes (real logout), scrypt passwords, lockout, and dealerships a manager can't see answering 404.
 - Migrations and the drift test; CI with SQLite, Postgres and a Docker smoke test.
 - Load test: about 12 ms per request on 10,000 vehicles; the database query is 0.2 ms; the bottleneck is Python CPU, so scale out with replicas.
 
@@ -34,19 +35,21 @@ Tell it in your own words. Points you could cover:
 
 - How you directed the agent: brief first, ambiguities and assumptions before code, small layers.
 - How you verified: ran everything, read real output, mutation-tested the tests (broke the aging rule on purpose and 4 tests failed).
-- Bugs caught by verification and not by the tests: time zones lost on SQLite read-back; Alembic silently disabling the app's loggers; a false "passes on Postgres" result because an edit hadn't applied.
+- Bugs caught by verification and not by the tests: time zones lost on SQLite read-back; Alembic silently disabling the app's loggers; a false "passes on Postgres" result because an edit hadn't applied; the login lockout never triggering because the failure count was rolled back with the 401.
 - What you decided not to let it build (auth, real ingestion) and why.
 - Anything you changed or pushed back on yourself.
 
 ## 5. Demo (6:00 to 7:30)
 
-1. Dashboard: tiles show aging count and value; rows over 90 days are highlighted.
-2. Filter by make, then "Aging stock only", then Action "No action yet": the manager's to-do list.
-3. Log action on a vehicle ("Price reduction planned" with a note); the tile count drops and the history shows it.
-4. Swagger: try to log an action on a 10-day-old car and get a 409 with a clear message.
-5. Retry the same POST with the same `Idempotency-Key` and get a 200 replay, not a duplicate.
-6. Jaeger: open the trace for that request; show the HTTP span and its SQL child spans. Copy the trace id from a log line (`make logs`) to show logs and traces join up.
+1. Sign in as the Northside manager (one-click demo user). Point out that only Northside Motors is in the dealership list.
+2. Dashboard: tiles show aging count and value; rows over 90 days are highlighted.
+3. Filter by make, then "Aging stock only", then Action "No action yet": the manager's to-do list.
+4. Log action on a vehicle ("Price reduction planned" with a note); the tile count drops and the history shows it, logged under the manager's email.
+5. Swagger: log in, click Authorize with the token, then try to log an action on a 10-day-old car and get a 409 with a clear message.
+6. Retry the same POST with the same `Idempotency-Key` and get a 200 replay, not a duplicate.
+7. Log out, then show that the old token now gets 401 (`./scripts/curl-examples.sh` shows this too).
+8. Jaeger: open the trace for that request; show the HTTP span and its SQL child spans. Copy the trace id from a log line (`make logs`) to show logs and traces join up.
 
 ## 6. Learnings and challenges (7:30 to 8:15)
 
-- What surprised you, what was harder than expected, and what you'd do next (auth with dealership claims, DMS event ingestion, a React frontend, sampling for traces).
+- What surprised you, what was harder than expected, and what you'd do next (single sign-on via OIDC, user administration, DMS event ingestion, a React frontend, sampling for traces).

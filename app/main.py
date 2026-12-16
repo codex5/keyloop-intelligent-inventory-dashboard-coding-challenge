@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
+from app.api.auth_routes import router as auth_router
 from app.api.routes import router
 from app.config import Settings, get_settings
 from app.db import Base, make_engine, make_session_factory
@@ -48,12 +49,15 @@ def create_app(settings: Settings | None = None, span_exporter=None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     # Added after the request middleware so the trace span wraps it and logs carry trace_id.
     app.state.tracer_provider = setup_tracing(app, engine, settings, span_exporter)
+    app.include_router(auth_router)
     app.include_router(router)
 
     @app.exception_handler(DomainError)
     async def domain_error(_: Request, exc: DomainError):
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
         return JSONResponse(
             status_code=exc.status_code,
+            headers=headers,
             media_type="application/problem+json",
             content={
                 "type": "about:blank",

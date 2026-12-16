@@ -10,8 +10,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from app.config import Settings
 from app.main import create_app
-from app.models import Dealership
+from app.models import Dealership, User, UserRole
 from app.observability import JsonFormatter
+from app.security import hash_password
 
 
 @pytest.fixture
@@ -22,7 +23,21 @@ def traced(tmp_path):
     with TestClient(app) as client:
         with app.state.session_factory() as s:
             s.add(Dealership(name="Traced Motors"))
+            s.add(
+                User(
+                    email="t@test.example",
+                    display_name="t",
+                    password_hash=hash_password("pw", cost=2**10),
+                    role=UserRole.GROUP_ADMIN,
+                    is_active=True,
+                    failed_login_count=0,
+                )
+            )
             s.commit()
+        token = client.post(
+            "/api/v1/auth/login", json={"email": "t@test.example", "password": "pw"}
+        ).json()["access_token"]
+        client.headers["Authorization"] = f"Bearer {token}"
         exporter.clear()
         yield client, exporter
     app.state.engine.dispose()

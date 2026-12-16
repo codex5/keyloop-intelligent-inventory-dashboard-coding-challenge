@@ -4,7 +4,7 @@ import pytest
 
 
 def post_action(client, dealer, vehicle, **body):
-    payload = {"status": "PRICE_REDUCTION_PLANNED", "created_by": "manager@dealer.test"}
+    payload = {"status": "PRICE_REDUCTION_PLANNED"}
     payload.update(body)
     return client.post(f"/api/v1/dealerships/{dealer}/vehicles/{vehicle}/actions", json=payload)
 
@@ -71,7 +71,7 @@ def test_cannot_log_action_on_another_dealers_vehicle(client, dealers, make_vehi
     "body",
     [
         {"status": "MAKE_IT_DISAPPEAR"},
-        {"created_by": "   "},
+        {"created_by": "someone-else@example.com"},  # identity comes from the token only
         {"note": "x" * 2001},
     ],
 )
@@ -131,7 +131,7 @@ def test_action_timestamps_are_timezone_aware_when_read_back(client, dealers, ma
 
 
 def post_with_key(client, dealer, vehicle, key, **body):
-    payload = {"status": "PRICE_REDUCTION_PLANNED", "created_by": "manager@dealer.test"}
+    payload = {"status": "PRICE_REDUCTION_PLANNED"}
     payload.update(body)
     return client.post(
         f"/api/v1/dealerships/{dealer}/vehicles/{vehicle}/actions",

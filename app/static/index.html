@@ -32,13 +32,39 @@
   dialog form { display:flex; flex-direction:column; gap:10px; }
   .history { max-height:180px; overflow:auto; font-size:12px; border-top:1px solid var(--line); padding-top:8px; }
   .err { color:#b42318; }
+  #loginView { min-height:100vh; display:flex; align-items:center; justify-content:center; }
+  .login { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; width:min(380px,92vw); display:flex; flex-direction:column; gap:12px; }
+  .login h1 { margin:0; font-size:20px; }
+  .demo { font-size:12px; color:var(--muted); border-top:1px solid var(--line); padding-top:10px; }
+  .demo button { font-size:12px; padding:2px 6px; margin:2px 0; }
+  .who { font-size:13px; color:var(--muted); }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
+<section id="loginView" hidden>
+  <form class="login" id="loginForm">
+    <h1>Smart Inventory</h1>
+    <span class="note">Sign in to see your dealership's stock.</span>
+    <label>Email <input id="l_email" type="email" autocomplete="username" required></label>
+    <label>Password <input id="l_password" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="l_err"></div>
+    <button class="primary" id="l_submit">Sign in</button>
+    <div class="demo">Demo users (local seed data, password <code>demo-password-123</code>):<br>
+      <button type="button" data-email="manager@northside.example">Northside manager</button>
+      <button type="button" data-email="manager@riverside.example">Riverside manager</button>
+      <button type="button" data-email="admin@group.example">Group admin (all dealerships)</button>
+    </div>
+  </form>
+</section>
+
+<div id="appView" hidden>
 <header>
   <h1>Smart Inventory</h1>
   <label>Dealership <select id="dealer"></select></label>
-  <span class="note">Demo harness for the API. <a href="/docs">API docs</a></span>
+  <span class="who" id="who"></span>
+  <button id="logout">Log out</button>
+  <span class="note"><a href="/docs">API docs</a></span>
 </header>
 <main>
   <section class="tiles" id="tiles"></section>
@@ -60,13 +86,14 @@
   </table>
   <div class="pager"><button id="prev">Previous</button><span id="pageinfo"></span><button id="next">Next</button></div>
 </main>
+</div>
 
 <dialog id="dlg">
   <form method="dialog" id="actionForm">
     <h3 id="dlgTitle" style="margin:0"></h3>
     <label>Action <select id="f_status" required></select></label>
     <label>Note <textarea id="f_note" rows="3" maxlength="2000"></textarea></label>
-    <label>Logged by <input id="f_by" required value="manager@dealer.example"></label>
+    <span class="note" id="f_by"></span>
     <div class="err" id="f_err"></div>
     <div style="display:flex;gap:8px;justify-content:end">
       <button value="cancel" formnovalidate>Cancel</button>
@@ -82,10 +109,24 @@ const label = s => s.replaceAll("_"," ").toLowerCase().replace(/^./, c => c.toUp
 const money = n => new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP",maximumFractionDigits:0}).format(n);
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-let page = 1, facets = [], current = null;
+let page = 1, facets = [], current = null, me = null;
+// Demo harness only: the token lives in sessionStorage (gone when the tab closes).
+// A production web app would use an HttpOnly, SameSite cookie instead.
+const TOKEN_KEY = "si_token";
+const token = () => sessionStorage.getItem(TOKEN_KEY);
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
+function showLogin(message = "") {
+  sessionStorage.removeItem(TOKEN_KEY);
+  $("appView").hidden = true; $("loginView").hidden = false;
+  $("l_err").textContent = message; $("l_password").value = "";
+  $("l_email").focus();
+}
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (token()) headers.Authorization = `Bearer ${token()}`;
+  const r = await fetch(path, { ...opts, headers });
+  if (r.status === 401 && !path.endsWith("/auth/login")) { showLogin("Your session has ended. Please sign in again."); throw new Error("Not signed in"); }
   const body = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
   if (!r.ok) throw new Error(body?.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : r.statusText);
   return body;
@@ -95,6 +136,11 @@ const base = () => `/api/v1/dealerships/${$("dealer").value}`;
 ACTIONS.forEach(a => { $("action_status").add(new Option(label(a), a)); $("f_status").add(new Option(label(a), a)); });
 
 async function init() {
+  if (!token()) return showLogin();
+  try { me = await api("/api/v1/auth/me"); } catch { return; }
+  $("loginView").hidden = true; $("appView").hidden = false;
+  $("who").textContent = `${me.display_name} (${me.role === "GROUP_ADMIN" ? "group admin" : "manager"})`;
+  $("dealer").length = 0;
   const dealers = await api("/api/v1/dealerships");
   dealers.forEach(d => $("dealer").add(new Option(d.name, d.id)));
   if (!dealers.length) { $("rows").innerHTML = `<tr><td colspan=8>No data. Run <code>python -m app.seed</code>.</td></tr>`; return; }
@@ -144,7 +190,7 @@ async function loadRows() {
 async function openAction(id) {
   current = await api(`${base()}/vehicles/${id}`);
   $("dlgTitle").textContent = `${current.year} ${current.make} ${current.model}, ${current.days_in_stock} days in stock`;
-  $("f_note").value = ""; $("f_err").textContent = "";
+  $("f_note").value = ""; $("f_err").textContent = ""; $("f_by").textContent = `Will be logged as ${me.email}`;
   const hist = await api(`${base()}/vehicles/${id}/actions`);
   $("history").innerHTML = hist.length ? "<b>History</b><br>" + hist.map(h =>
     `${new Date(h.created_at).toLocaleString()}: ${esc(label(h.status))} by ${esc(h.created_by)}${h.note ? `: ${esc(h.note)}` : ""}`).join("<br>") : "No actions logged yet.";
@@ -155,9 +201,26 @@ $("actionForm").addEventListener("submit", async e => {
   e.preventDefault();
   try {
     await api(`${base()}/vehicles/${current.id}/actions`, { method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({ status: $("f_status").value, note: $("f_note").value || null, created_by: $("f_by").value }) });
+      body: JSON.stringify({ status: $("f_status").value, note: $("f_note").value || null }) });
     $("dlg").close(); await Promise.all([loadSummary(), loadRows()]);
   } catch (err) { $("f_err").textContent = err.message; }
+});
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault(); $("l_err").textContent = ""; $("l_submit").disabled = true;
+  try {
+    const res = await api("/api/v1/auth/login", { method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ email: $("l_email").value, password: $("l_password").value }) });
+    sessionStorage.setItem(TOKEN_KEY, res.access_token);
+    await init();
+  } catch (err) { $("l_err").textContent = err.message; }
+  finally { $("l_submit").disabled = false; }
+});
+document.querySelectorAll(".demo button").forEach(b => b.addEventListener("click", () => {
+  $("l_email").value = b.dataset.email; $("l_password").value = "demo-password-123"; $("l_password").focus();
+}));
+$("logout").addEventListener("click", async () => {
+  try { await api("/api/v1/auth/logout", { method: "POST" }); } catch {}
+  showLogin("You have been logged out.");
 });
 $("rows").addEventListener("click", e => { const id = e.target.dataset?.id; if (id) openAction(id); });
 $("dealer").addEventListener("change", loadDealer);

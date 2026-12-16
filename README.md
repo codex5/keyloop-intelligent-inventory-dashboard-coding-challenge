@@ -22,7 +22,31 @@ Requires Docker Desktop (or any Docker Engine with Compose v2).
 docker compose up --build        # or: make up
 ```
 
-This starts PostgreSQL and the API, applies the database migrations, loads demo data (2 dealerships, 120 vehicles, some with actions), and serves everything at **http://localhost:8000**. Restarting keeps your data; demo data is only loaded into an empty database.
+This starts PostgreSQL and the API, applies the database migrations, loads demo data (2 dealerships, 120 vehicles, some with actions, and 3 demo users), and serves everything at **http://localhost:8000**. Restarting keeps your data; demo data is only loaded into an empty database.
+
+### Signing in
+
+Every API call needs a login. Demo users (all with password `demo-password-123`, set by `SI_DEMO_PASSWORD`; local demo data only):
+
+| Email | Role | Sees |
+|---|---|---|
+| `manager@northside.example` | Manager | Northside Motors only |
+| `manager@riverside.example` | Manager | Riverside Auto Group only |
+| `admin@group.example` | Group admin | Both dealerships |
+
+The dashboard at http://localhost:8000 shows a sign-in screen (with one-click demo users) and a **Log out** button. From the command line:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"manager@northside.example","password":"demo-password-123"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/dealerships/1/aging-stock
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/auth/logout   # token stops working
+```
+
+In Swagger (`/docs`), call `POST /api/v1/auth/login`, copy `access_token`, click **Authorize** and paste it.
 
 | Command | What it does |
 |---|---|
@@ -77,6 +101,9 @@ Environment variables (or a `.env` file):
 | `SI_LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `SI_AUTO_CREATE_SCHEMA` | `true` | Create tables on start-up. Docker sets `false` because Alembic owns the schema. |
 | `SI_SEED_DEMO_DATA` | `false` | Docker entrypoint only: load demo data on start if the database is empty. |
+| `SI_SESSION_TTL_MINUTES` | `480` | How long a login lasts. |
+| `SI_MAX_FAILED_LOGINS` / `SI_LOCKOUT_MINUTES` | `5` / `15` | Wrong passwords before the account is locked, and for how long. |
+| `SI_DEMO_PASSWORD` | `demo-password-123` | Password the seed script gives the demo users. |
 | `SI_TRACING_ENABLED` | `false` | Send OpenTelemetry traces to `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`). |
 
 ### Database migrations
@@ -91,7 +118,7 @@ alembic revision --autogenerate -m "describe change"  # after changing app/model
 ## Tests
 
 ```bash
-pytest            # 49 tests, ~2 s, against a throwaway SQLite file
+pytest            # 80 tests, ~5 s, against a throwaway SQLite file
 ruff check . && ruff format --check .
 ```
 
@@ -111,6 +138,7 @@ The tests run the real app against a temporary SQLite file (no mocked database),
 | `tests/test_actions_api.py` | Requirement 3: logging and persisting actions, history order, latest action is current, 409 for non-aging or sold vehicles, 404 across dealerships, payload validation, filtering by action, summary numbers. |
 | `tests/test_observability.py` | Request ids, readiness, metrics labelled by route template, published OpenAPI contract. |
 | `tests/test_migrations.py` | Alembic migrations upgrade and downgrade cleanly and match the ORM models exactly. |
+| `tests/test_auth.py` | Login (email trimmed and case-insensitive), identical answer for wrong email and wrong password, lockout after 5 failures and unlock, tokens and passwords stored only as hashes, every API endpoint refuses missing/bad/expired tokens, logout revokes only that session, managers only see their dealerships (others look like 404), actions record the signed-in user. |
 | `tests/test_tracing.py` | Each request yields one HTTP span with SQL child spans in the same trace; health and metrics are not traced; log lines carry the trace id. |
 
 Idempotency tests (in `test_actions_api.py`) cover retries, key reuse with a different body, keys across vehicles, replay after sale, and a simulated race between two identical requests.
@@ -119,18 +147,21 @@ CI (`.github/workflows/ci.yml`) runs on every push: lint, tests on SQLite, migra
 
 ## API overview
 
-All under `/api/v1`. Errors use `application/problem+json` with a `request_id`.
+All under `/api/v1`. Errors use `application/problem+json` with a `request_id`. Everything except login needs `Authorization: Bearer <token>`; a dealership the user may not see answers 404.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/dealerships` | List dealerships |
+| POST | `/auth/login` | `{"email", "password"}` → `{access_token, expires_at, user}`. 401 for bad credentials, 423 when locked |
+| POST | `/auth/logout` | Revoke the token used for the call (204) |
+| GET | `/auth/me` | The signed-in user, role and visible dealership ids |
+| GET | `/dealerships` | Dealerships the signed-in user can see |
 | GET | `/dealerships/{id}/vehicles` | Filterable, sortable, paginated inventory. Query: `make`, `model`, `min_age_days`, `max_age_days`, `aging`, `action_status` (a status or `NONE`), `vehicle_status`, `include_sold`, `sort` (`age_desc`, `age_asc`, `price_desc`, `price_asc`), `page`, `page_size` |
 | GET | `/dealerships/{id}/aging-stock` | Aging vehicles, oldest first |
 | GET | `/dealerships/{id}/summary` | Totals, aging count and value, aging vehicles with no action yet |
 | GET | `/dealerships/{id}/facets` | Makes and models in stock, for filter dropdowns |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}` | One vehicle with its current action |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Action history, newest first |
-| POST | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Log an action: `{"status": "PRICE_REDUCTION_PLANNED", "note": "...", "created_by": "..."}`. Optional `Idempotency-Key` header: a retry with the same key returns the original action (200) instead of a duplicate. |
+| POST | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Log an action: `{"status": "PRICE_REDUCTION_PLANNED", "note": "..."}`; who logged it comes from the token. Optional `Idempotency-Key` header: a retry with the same key returns the original action (200) instead of a duplicate. |
 | GET | `/health/live`, `/health/ready`, `/metrics` | Operations |
 
 Every vehicle in a response includes `days_in_stock`, `is_aging` and `current_action`.
@@ -141,7 +172,9 @@ Every vehicle in a response includes `days_in_stock`, `is_aging` and `current_ac
 app/
   api/routes.py        HTTP layer: routing, validation, status codes
   api/deps.py          Dependency wiring (session, clock, service)
-  services.py          Business rules: aging, who can log actions
+  services.py          Business rules: aging, who can log actions, dealership access
+  auth.py              Login, logout, lockout, token -> signed-in user
+  security.py          Password hashing (scrypt) and session tokens
   domain/aging.py      Pure aging functions (unit-tested in isolation)
   repository.py        All SQL, always scoped by dealership
   models.py            SQLAlchemy models: Dealership, Vehicle, VehicleAction
@@ -172,7 +205,7 @@ tests/
 
 ## Key assumptions
 
-Full list in [docs/SYSTEM_DESIGN.md, section 8](docs/SYSTEM_DESIGN.md#8-assumptions). The main ones: aging means strictly more than 90 days; sold vehicles are hidden from inventory; actions can only be logged for aging, unsold vehicles; actions are an append-only history where the newest is the current status; authentication is out of scope (`created_by` stands in for the signed-in user).
+Full list in [docs/SYSTEM_DESIGN.md, section 8](docs/SYSTEM_DESIGN.md#8-assumptions). The main ones: aging means strictly more than 90 days; sold vehicles are hidden from inventory; actions can only be logged for aging, unsold vehicles; actions are an append-only history where the newest is the current status; users sign in with email and password; managers see only their assigned dealerships, group admins see all.
 
 ---
 
@@ -199,11 +232,13 @@ The work was delegated to an AI coding agent (Claude, running in Claude Code) as
 * **Checking the diff, not just the test result.** The first "tests pass on PostgreSQL" run was a false positive: a scripted edit to `tests/conftest.py` had silently not applied, so the suite was still using SQLite. Reviewing the commit's file list showed `conftest.py` missing; after fixing it, a row count in the test database confirmed the suite really ran on PostgreSQL.
 * **Bug found while adding tracing.** The test proving log lines carry the trace id passed alone but failed in the full suite. Cause: running Alembic in-process (the migration test) silently disabled every existing logger, a default of Python's `fileConfig`. Fixed in `migrations/env.py` with `disable_existing_loggers=False`.
 * **Performance claims measured, not assumed.** A load test on 10,000 vehicles plus `EXPLAIN ANALYZE` showed the database query takes 0.2 ms and the limit is Python CPU per worker. The design doc's scaling section was written from those numbers.
+* **Bug found by a test, not by reading the code.** The lockout test failed: after 5 wrong passwords the account was not locked. The failure counter was being saved in the same transaction as the request, and returning 401 rolled it back, so the count never went up. Fixed by committing the counter before refusing the login. The code looked right; only the test showed it wasn't.
+* **Login flow driven in a real browser.** The sign-in screen, a wrong password, a manager seeing only their dealership, logging an action as the signed-in user, and logout were all driven in headless Chrome with no page errors.
 * **Visual check.** The demo page was rendered in a headless browser and the screenshot reviewed (`docs/dashboard-harness.png`).
 * **Docs checked against code.** Every endpoint, index and metric named in the design document was checked to exist in the code.
 
 ### Owning the result
 
 * I can explain every design decision (computed age vs stored, append-only actions, date-range filters for index use, 404 instead of 403 across dealerships).
-* Things I chose *not* to let the AI add, to keep scope honest: authentication, a real ingestion pipeline, tracing. They are designed in the System Design Document instead.
+* Things deliberately left out: a real DMS ingestion pipeline, user administration and password reset. They are designed or noted in the System Design Document instead.
 * *(Add here anything you changed after reviewing the code yourself.)*

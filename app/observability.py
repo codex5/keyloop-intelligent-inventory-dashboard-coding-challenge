@@ -25,6 +25,7 @@ HTTP_LATENCY = Histogram(
     ["method", "route"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
 )
+LOGINS = Counter("auth_logins_total", "Login attempts", ["result"])
 ACTIONS_LOGGED = Counter("inventory_actions_logged_total", "Aging-stock actions logged", ["status"])
 
 _RESERVED = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
@@ -94,6 +95,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                         "path": request.url.path,
                         "status": status,
                         "duration_ms": round(elapsed * 1000, 2),
+                        "user_id": getattr(request.state, "user_id", None),
                     },
                 )
             request_id_var.reset(token)

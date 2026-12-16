@@ -28,6 +28,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) and [`docs/SYSTEM_DESIG
 | Build for the future: performance | Measured with `scripts/load_test.py` on 10,000 vehicles: [`load-test-results.md`](load-test-results.md) | Done |
 | Build for the future: reliability | Health checks, transactions, `Idempotency-Key` retry safety (race-safe), container health checks | Done |
 | Build for the future: maintainability | Layered code, typed, Ruff, migrations with drift test, CI workflow | Done |
+| Security (added at your request) | Login/logout with bearer tokens on every API call, lockout, hashed passwords and tokens, per-dealership access: design doc section 6, `tests/test_auth.py` | Done |
 | Build for the future: observability | JSON logs with request and trace ids, Prometheus metrics, OpenTelemetry traces; `make up-obs` adds Jaeger and Prometheus | Done |
 
 ## Deliverables
@@ -38,7 +39,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) and [`docs/SYSTEM_DESIG
 | 2. Git repository | Local repo in your project folder | **You:** push it to GitHub (or ask me to create a private repo and push) |
 | 2a. README with build, run and test instructions | `README.md` | Done |
 | 2b. README section: AI Collaboration Narrative | `README.md`, "AI Collaboration Narrative" (draft) | **You:** rewrite in your own words; add what you checked yourself |
-| 2c. Test suite validating core business logic | `tests/` (49 tests, run on SQLite and PostgreSQL, also in CI) | Done |
+| 2c. Test suite validating core business logic | `tests/` (80 tests, run on SQLite and PostgreSQL, also in CI) | Done |
 | 3. Video, 5-10 minutes | Script and demo plan: [`VIDEO_SCRIPT.md`](VIDEO_SCRIPT.md) | **You:** record it |
 
 ## Before you submit

@@ -1,7 +1,19 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime
@@ -88,3 +100,51 @@ class VehicleAction(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     vehicle: Mapped[Vehicle] = relationship(back_populates="actions")
+
+
+class UserRole(StrEnum):
+    MANAGER = "MANAGER"  # sees only the dealerships assigned to them
+    GROUP_ADMIN = "GROUP_ADMIN"  # sees every dealership in the group
+
+
+user_dealerships = Table(
+    "user_dealerships",
+    Base.metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("dealership_id", ForeignKey("dealerships.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # stored lower-case
+    display_name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole, native_enum=False, length=20), default=UserRole.MANAGER
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    dealerships: Mapped[list[Dealership]] = relationship(
+        secondary=user_dealerships, order_by="Dealership.id"
+    )
+
+
+class AuthSession(Base):
+    """A login. The bearer token itself is never stored, only its SHA-256 hash, so a
+    database leak does not hand out working tokens. Logout sets revoked_at."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    user: Mapped[User] = relationship()

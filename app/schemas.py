@@ -78,11 +78,12 @@ class InventorySummary(BaseModel):
 
 
 class ActionCreate(BaseModel):
+    """Who logged the action is taken from the access token, never from the body."""
+
+    model_config = ConfigDict(extra="forbid")
+
     status: ActionStatus
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
-    created_by: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
-    ] = Field(description="Who logged the action. Stands in for the authenticated user.")
 
 
 class DealershipOut(BaseModel):
@@ -100,3 +101,30 @@ class ProblemDetail(BaseModel):
     status: int
     detail: str | None = None
     request_id: str | None = None
+
+
+# -- authentication ---------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    display_name: str
+    role: str
+    dealership_ids: list[int] = Field(
+        description="Dealerships this user may see. A group admin sees all of them."
+    )
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: datetime
+    user: UserOut

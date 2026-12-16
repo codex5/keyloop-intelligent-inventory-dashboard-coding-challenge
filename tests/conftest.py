@@ -8,9 +8,11 @@ from app.api.deps import get_today
 from app.config import Settings
 from app.db import Base
 from app.main import create_app
-from app.models import Dealership, Vehicle, VehicleStatus
+from app.models import Dealership, User, UserRole, Vehicle, VehicleStatus
+from app.security import hash_password
 
 TODAY = date(2026, 6, 30)
+PASSWORD = "correct horse battery staple"
 
 
 # Tests use a throwaway SQLite file by default. Set SI_TEST_DATABASE_URL to run the same
@@ -31,13 +33,62 @@ def app(tmp_path):
 
 
 @pytest.fixture
-def client(app):
+def anon_client(app):
+    """A client with no credentials."""
     with TestClient(app) as c:  # runs lifespan -> creates tables
         yield c
 
 
 @pytest.fixture
-def db(app, client):
+def make_user(db):
+    """Create a user; returns (email, password). Uses a cheap hash cost to keep tests fast."""
+
+    def _make(
+        email: str = "admin@test.example",
+        role: UserRole = UserRole.GROUP_ADMIN,
+        dealership_ids: tuple[int, ...] = (),
+        password: str = PASSWORD,
+        active: bool = True,
+    ) -> tuple[str, str]:
+        user = User(
+            email=email,
+            display_name=email.split("@")[0],
+            password_hash=hash_password(password, cost=2**10),
+            role=role,
+            is_active=active,
+            failed_login_count=0,
+            dealerships=[db.get(Dealership, i) for i in dealership_ids],
+        )
+        db.add(user)
+        db.commit()
+        return email, password
+
+    return _make
+
+
+@pytest.fixture
+def login(app, anon_client):
+    """Log in and return a TestClient that sends the user's bearer token."""
+
+    def _login(email: str, password: str = PASSWORD) -> TestClient:
+        r = anon_client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        assert r.status_code == 200, r.text
+        c = TestClient(app)
+        c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+        return c
+
+    return _login
+
+
+@pytest.fixture
+def client(make_user, login):
+    """Signed in as a group admin, who can see every dealership."""
+    email, _ = make_user()
+    return login(email)
+
+
+@pytest.fixture
+def db(app, anon_client):
     with app.state.session_factory() as session:
         yield session
 

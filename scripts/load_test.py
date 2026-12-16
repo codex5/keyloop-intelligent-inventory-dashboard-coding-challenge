@@ -14,11 +14,15 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+HEADERS: dict[str, str] = {}  # set to the bearer token after login
+
 
 def call(url: str, method: str = "GET", body: dict | None = None) -> tuple[float, int]:
     data = json.dumps(body).encode() if body else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
+    for k, v in HEADERS.items():
+        req.add_header(k, v)
     if method == "POST":
         req.add_header("Idempotency-Key", uuid.uuid4().hex)
     start = time.perf_counter()
@@ -54,12 +58,26 @@ def main() -> None:
     ap.add_argument("--dealership", type=int, default=1)
     ap.add_argument("--requests", type=int, default=400)
     ap.add_argument("--concurrency", type=int, default=16)
+    ap.add_argument("--email", default="admin@group.example")
+    ap.add_argument("--password", default="demo-password-123")
     a = ap.parse_args()
+    login = urllib.request.Request(
+        f"{a.base_url}/api/v1/auth/login",
+        data=json.dumps({"email": a.email, "password": a.password}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    token = json.load(urllib.request.urlopen(login))["access_token"]
+    HEADERS["Authorization"] = f"Bearer {token}"
+
+    def get(url: str) -> dict:
+        return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS)))
+
     base = f"{a.base_url}/api/v1/dealerships/{a.dealership}"
     n = a.requests
 
-    summary = json.load(urllib.request.urlopen(f"{base}/summary"))
-    aging = json.load(urllib.request.urlopen(f"{base}/aging-stock?page_size=100"))["items"]
+    summary = get(f"{base}/summary")
+    aging = get(f"{base}/aging-stock?page_size=100")["items"]
     print(
         f"Dataset: {summary['total_vehicles']} vehicles in stock, {summary['aging_vehicles']} aging"
     )
@@ -92,7 +110,7 @@ def main() -> None:
             (
                 f"{base}/vehicles/{aging[i % len(aging)]['id']}/actions",
                 "POST",
-                {"status": "UNDER_REVIEW", "created_by": "loadtest"},
+                {"status": "UNDER_REVIEW"},
             )
             for i in range(n)
         ],
