@@ -189,9 +189,10 @@ services:
       - "${GRAFANA_PORT:-3300}:3000"
 
   # 2.14+ needed: 2.13's half-finished dark mode drew white text on a light background
-  # when the OS or browser was in dark mode. 2.23 has a light/dark toggle in the top bar.
+  # when the OS or browser was in dark mode. Pinned at 2.20: 2.21+ drop the /api/services
+  # and /api/traces API that Grafana's Jaeger datasource and scripts/check-stack.sh use.
   jaeger:
-    image: jaegertracing/jaeger:2.23.0
+    image: jaegertracing/jaeger:2.20.0
     ports:
       - "${JAEGER_PORT:-16686}:16686"
 
