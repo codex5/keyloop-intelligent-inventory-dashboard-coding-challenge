@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 vi.mock('../src/api', () => ({
@@ -107,5 +107,79 @@ describe('DashboardView summary tiles', () => {
     finish({ items: [], total: 0, page: 1, page_size: 15 })
     await flushPromises()
     expect(w.find('[data-test=apply-spinner]').exists()).toBe(false)
+  })
+})
+
+describe('DashboardView auto-refresh', () => {
+  const one = [{ id: 1, name: 'Riverside Auto Group' }]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('offers Off, 5s, 10s, 20s, every minute and every 10 minutes, Off by default', async () => {
+    const w = await mountWith(one)
+    const opts = w.findAll('[data-test=refresh] option')
+    expect(opts.map((o) => o.text())).toEqual(['Off', '5s', '10s', '20s', 'Every minute', 'Every 10 minutes'])
+    expect(opts.map((o) => o.element.value)).toEqual(['0', '5', '10', '20', '60', '600'])
+    expect(w.find('[data-test=refresh]').element.value).toBe('0')
+    const calls = api.summary.mock.calls.length
+    vi.advanceTimersByTime(60 * 60 * 1000)
+    await flushPromises()
+    expect(api.summary.mock.calls.length).toBe(calls)
+  })
+
+  it('reloads the tiles and the list on every tick, and stops when set back to Off', async () => {
+    const w = await mountWith(one)
+    await w.find('[data-test=refresh]').setValue('5')
+    const before = api.summary.mock.calls.length
+    vi.advanceTimersByTime(5000)
+    await flushPromises()
+    expect(api.summary.mock.calls.length).toBe(before + 1)
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(5000)
+      await flushPromises()
+    }
+    expect(api.summary.mock.calls.length).toBe(before + 3)
+    expect(w.find('[data-test=last-updated]').text()).toMatch(/^Updated /)
+
+    await w.find('[data-test=refresh]').setValue('0')
+    vi.advanceTimersByTime(60000)
+    await flushPromises()
+    expect(api.summary.mock.calls.length).toBe(before + 3)
+  })
+
+  it('remembers the choice in this browser', async () => {
+    const w = await mountWith(one)
+    await w.find('[data-test=refresh]').setValue('600')
+    expect(localStorage.getItem('smart-inventory.refresh-seconds')).toBe('600')
+    w.unmount()
+    const again = await mountWith(one)
+    expect(again.find('[data-test=refresh]').element.value).toBe('600')
+  })
+
+  it('refreshes with the applied filters, not edits that were not applied yet', async () => {
+    const w = await mountWith(one)
+    await w.find('[data-test=make]').setValue('Ford')
+    await w.find('form.filters').trigger('submit')
+    await flushPromises()
+    await w.find('[data-test=aging]').setValue(true) // changed but not applied
+    await w.find('[data-test=refresh]').setValue('10')
+    vi.advanceTimersByTime(10000)
+    await flushPromises()
+    expect(api.summary).toHaveBeenLastCalledWith(1, { make: 'Ford' })
+  })
+
+  it('skips ticks while the tab is hidden', async () => {
+    const w = await mountWith(one)
+    await w.find('[data-test=refresh]').setValue('5')
+    const before = api.summary.mock.calls.length
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    vi.advanceTimersByTime(20000)
+    await flushPromises()
+    expect(api.summary.mock.calls.length).toBe(before)
+    hidden.mockRestore()
   })
 })
