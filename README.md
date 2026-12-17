@@ -96,7 +96,7 @@ Useful commands:
 | `docker compose logs -f scheduler` | See each DMS import run |
 | `docker compose up -d --scale api=3` | Run three API replicas; the load balancer picks them up |
 | `docker compose exec api php artisan db:seed --force` | Load demo data (skipped if data exists) |
-| `docker compose exec db psql -U smart_inventory` | SQL shell |
+| `docker compose exec db-primary psql -U smart_inventory` | SQL shell |
 | `docker compose down` | Stop, keep data |
 | `docker compose down -v` | Stop and delete the database volume |
 
@@ -153,7 +153,7 @@ cd frontend && npm run build             # production build
 The PHPUnit suite uses in-memory SQLite by default. It also passes against PostgreSQL, for example against the Docker database:
 
 ```bash
-docker compose exec db psql -U smart_inventory -c 'create database si_test'
+docker compose exec db-primary psql -U smart_inventory -c 'create database si_test'
 cd backend && DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5433 DB_DATABASE=si_test \
   DB_USERNAME=smart_inventory DB_PASSWORD=smart_inventory php artisan test
 ```
@@ -168,9 +168,9 @@ What the tests cover:
 | `backend/tests/Feature/AuthTest.php` | Login, wrong password, lockout, token expiry, logout revokes only that token, managers see only their dealerships (404 for others), group admin sees all |
 | `backend/tests/Feature/DmsImportTest.php` | Stock import from the DMS: create by VIN, second run changes nothing, price changes and sales applied, vehicles missing from the feed untouched, VIN of another dealership not moved, bad records skipped, DMS outage fails the run |
 | `backend/tests/Feature/ObservabilityTest.php` | `/metrics` format, counters by route template, aging gauges, login and action counters, one trace span per request with SQL child spans, continuing the caller's trace, read/write split settings |
-| `frontend/tests/*.spec.js` | Token storage and 401 handling in the API client, idempotency key header, money and label formatting, the login form, filters and vehicle table |
+| `frontend/tests/*.spec.js` | Token storage and 401 handling in the API client, idempotency key header, filters sent to the summary, money and label formatting, the login form, filters (incl. the Apply loading state) and vehicle table, the dashboard's dealership picker (hidden for a single dealership) and tiles that follow the applied filters |
 
-Every test case, with its expected result and a screen recording, is in [docs/TEST_CASES.md](docs/TEST_CASES.md): the automated suites, 15 API cases run with cURL, 7 end-to-end UI cases driven in Chrome, and a check of every node of the Docker stack.
+Every test case, with its expected result and a screen recording, is in [docs/TEST_CASES.md](docs/TEST_CASES.md): the automated suites, 15 API cases run with cURL, 8 end-to-end UI cases driven in Chrome, and a check of every node of the Docker stack.
 
 Continuous integration runs all of the above plus a Docker smoke test on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
@@ -275,5 +275,5 @@ The stack was built with an AI coding agent (Claude, in Claude Code), directed t
 ### Owning the result
 
 * Decisions I can explain: age computed from the stock date rather than stored; append-only action history; 404 rather than 403 for another dealership's data; idempotency keys so a double click or retry cannot log an action twice.
-* Left out on purpose: importing stock from a dealer management system, user administration and password reset. They are described in the design document instead.
+* Left out on purpose: user administration and password reset (see the assumptions in the design document). Stock import from a dealer management system is built against a mock DMS; a real DMS integration would replace the mock.
 * *(Add here anything you changed after reviewing the code yourself.)*

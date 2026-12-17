@@ -1,5 +1,5 @@
 // Drives each UI test case in headless Chrome and records it as a video (docs/videos/ui).
-// Needs the Docker stack running with fresh demo data, Node 22, ffmpeg on PATH and
+// Needs the app running on http://localhost:8080 with fresh demo data (the Docker stack, or the dev servers), Node 22, ffmpeg on PATH and
 // puppeteer (npm i puppeteer). Usage: node scripts/record-ui-test-cases.js <out-dir>
 // Each case asserts its expected result; a failing case prints FAIL and shows the reason on screen.
 const puppeteer = require('puppeteer');
@@ -80,12 +80,17 @@ const cases = [
   }],
   ['UI-03', 'Inventory can be filtered by make, model and age', async (page, T) => {
     await login(page, 'manager@northside.example', T);
-    const all = await page.$eval(S.agingTile.replace(/ b$|$/, ''), () => 0).catch(() => 0);
+    const stockTile = () => page.$eval('.tiles .tile b', e => parseInt(e.textContent.replace(/\D/g, '')));
+    const listTotal = () => page.$eval('.pager span', e => parseInt(e.textContent.match(/\((\d+) vehicles\)/)[1]));
+    const allStock = await stockTile();
     await caption(page, T, 'Filter: make = Ford');
     await select(page, S.make, 'Ford'); await click(page, S.apply); await sleep(500);
     let makes = await page.$$eval(S.row, rs => rs.map(r => r.cells[0].textContent));
     expect(makes.length && makes.every(m => m.includes('Ford')), 'only Ford rows');
-    await caption(page, T, `${makes.length} vehicles, all Ford`, true); await sleep(2000);
+    const fordStock = await stockTile(), fordTotal = await listTotal();
+    expect(fordStock === fordTotal && fordStock < allStock, 'tiles follow the filter');
+    await point(page, '.tiles .tile');
+    await caption(page, T, `All Ford; the tiles follow the filter: vehicles in stock ${allStock} → ${fordStock}, same as the list`, true); await sleep(2600);
     const model = await page.$$eval(S.model + ' option', o => o.map(x => x.value).filter(Boolean)[0]);
     await caption(page, T, `Filter: model = ${model} (the model list only offers Ford models)`);
     await select(page, S.model, model); await click(page, S.apply); await sleep(500);
@@ -96,7 +101,9 @@ const cases = [
     await select(page, S.make, ''); await type(page, S.minAge, '120'); await click(page, S.apply); await sleep(500);
     const ages = await page.$$eval(S.row, rs => rs.map(r => parseInt(r.cells[4].textContent)));
     expect(ages.length && ages.every(a => a >= 120), 'ages >= 120');
-    await caption(page, T, `${ages.length} vehicles shown, all between ${Math.min(...ages)} and ${Math.max(...ages)} days in stock`, true); await sleep(2800);
+    const ageStock = await stockTile(), ageTotal = await listTotal();
+    expect(ageStock === ageTotal, 'tiles follow the age filter');
+    await caption(page, T, `All ${Math.min(...ages)}-${Math.max(...ages)} days in stock; tiles and list both count ${ageStock} vehicles`, true); await sleep(2800);
   }],
   ['UI-04', 'Aging stock (more than 90 days) is identified and highlighted', async (page, T) => {
     await login(page, 'manager@northside.example', T);
@@ -150,6 +157,31 @@ const cases = [
     await sleep(1200); await page.reload(); await page.waitForSelector(S.loginForm); await sleep(800);
     expect(!(await page.$(S.row)), 'no dashboard after reload');
     await caption(page, T, 'Still signed out after reload: the token was revoked and removed', true); await sleep(2800);
+  }],
+  ['UI-08', 'Auto-refresh shows changes made elsewhere without a reload', async (page, T) => {
+    await login(page, 'manager@northside.example', T);
+    const noAction = () => page.$eval('[data-test=no-action-count]', e => parseInt(e.textContent));
+    const updated = () => page.$eval('[data-test=last-updated]', e => e.textContent.trim()).catch(() => '');
+    await caption(page, T, 'Choose Auto-refresh: every 5 seconds');
+    const five = await page.$$eval('[data-test=refresh] option', o => o.find(x => /5 ?s/i.test(x.textContent) && !/15|25/.test(x.textContent)).value);
+    await select(page, '[data-test=refresh]', five);
+    const before = await noAction(), firstUpdate = await updated();
+    await point(page, '[data-test=no-action-count]');
+    await caption(page, T, `"Aging, no action yet" shows ${before}. Another user now logs an action through the API (not in this browser)`);
+    const api = 'http://localhost:8080/api/v1';
+    const tok = (await (await fetch(api + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ email: 'admin@group.example', password: PW }) })).json()).access_token;
+    const h = { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'Content-Type': 'application/json' };
+    const v = (await (await fetch(api + '/dealerships/1/aging-stock?action_status=NONE&page_size=1', { headers: h })).json()).items[0];
+    const r = await fetch(`${api}/dealerships/1/vehicles/${v.id}/actions`, { method: 'POST', headers: h, body: JSON.stringify({ status: 'UNDER_REVIEW', note: 'Logged elsewhere (UI-08)' }) });
+    expect(r.status === 201, 'action logged elsewhere');
+    await sleep(1500);
+    await caption(page, T, 'No reload: wait for the next refresh');
+    await page.waitForFunction(b => parseInt(document.querySelector('[data-test=no-action-count]').textContent) === b - 1, { timeout: 12000 }, before);
+    await sleep(400);
+    const after = await noAction(), lastUpdate = await updated();
+    expect(after === before - 1 && lastUpdate !== firstUpdate, 'tile refreshed');
+    await point(page, '[data-test=last-updated]');
+    await caption(page, T, `Refreshed on its own: "Aging, no action yet" ${before} → ${after}, header now says "${lastUpdate}"`, true); await sleep(3000);
   }],
 ];
 

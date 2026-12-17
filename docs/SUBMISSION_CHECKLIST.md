@@ -4,7 +4,7 @@ Each requirement in the brief's "Challenge Structure" and "Deliverables" section
 
 ## Part 1: System Design Document
 
-Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (diagrams are Mermaid, rendered by GitHub).
+Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker topology, start-up, read/write and observability diagrams are SVG files in [`diagrams/`](diagrams/); the data model and sequence diagrams are Mermaid, rendered by GitHub).
 
 | Requirement | Where | Status |
 |---|---|---|
@@ -36,7 +36,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (diagrams are Mermaid, 
 | Requirement | Where | Status |
 |---|---|---|
 | Git repository with a clear README (build, run, test) | [`../README.md`](../README.md) | Done |
-| Tests | 70 PHPUnit tests (pass on SQLite and PostgreSQL), 33 Vitest tests, 15 API cases, 12 stack checks, 7 UI cases: [TEST_CASES.md](TEST_CASES.md) | Done |
+| Tests | 70 PHPUnit tests (pass on SQLite and PostgreSQL), 33 Vitest tests, 15 API cases, 12 stack checks, 8 UI cases: [TEST_CASES.md](TEST_CASES.md) | Done |
 | Test evidence | Screen recordings of every test run in [`videos/`](videos/) | Done |
 | One-command local run | `docker compose up --build` (12 containers: web, load balancer, 2 API replicas, PostgreSQL primary and replica, Redis, scheduler, mock DMS, Prometheus, Grafana, Jaeger) | Done |
 | AI Collaboration Narrative | README, last section (draft) | **You:** rewrite in your own words |

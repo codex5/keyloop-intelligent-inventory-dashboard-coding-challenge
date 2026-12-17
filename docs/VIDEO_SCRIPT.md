@@ -39,8 +39,8 @@ A suggested structure that covers the five points the brief asks for. Speak in y
 
 Follow the UI test cases in `docs/TEST_CASES.md` section 4:
 
-1. Wrong password, then sign in as the Northside manager (only one dealership).
-2. Summary tiles; filter by make and age; tick "Aging stock only".
+1. Wrong password, then sign in as the Northside manager (one dealership, so no dealership picker).
+2. Summary tiles; filter by make and age and press Apply: the tiles change to the filtered figures; tick "Aging stock only".
 3. Log "Price reduction planned" on the oldest vehicle; reload; show the history.
 4. Sign in as the group admin and switch dealership. Log out.
 5. Open Grafana (http://localhost:3300) for the live dashboard and Jaeger (http://localhost:16686) for the trace of the action you just logged: reads on `db-replica`, the write on `db-primary`.

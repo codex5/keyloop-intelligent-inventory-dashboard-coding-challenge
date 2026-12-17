@@ -1,6 +1,6 @@
 # Test cases and recorded evidence
 
-How this stack is tested, every test case, and a screen recording of each run. All recordings were made against the Docker stack started from an empty database (`docker compose down -v && docker compose up --build`), so the demo data is the same as yours.
+How this stack is tested, every test case, and a screen recording of each run. The API and stack recordings were made against the Docker stack started from an empty database (`docker compose down -v && docker compose up --build`). The UI recordings and the automated-test recording were redone on 17 December 2026 against the current code (auto-refresh included), with the UI cases run against the development servers (`php artisan serve` with freshly seeded demo data, and Vite); the demo data is the same as in Docker.
 
 | Level | What | How to run | Recording |
 |---|---|---|---|
@@ -8,9 +8,9 @@ How this stack is tested, every test case, and a screen recording of each run. A
 | Component (frontend) | 33 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
 | API (black box) | 15 cURL test cases against the running stack | `./scripts/curl-examples.sh` | [api-test-cases.mp4](videos/api-test-cases.mp4) |
 | Stack (every Docker node) | 12 checks: web, load balancer over 2 API replicas, synchronous replica, Redis, DMS import, Prometheus, Grafana, Jaeger | `./scripts/check-stack.sh` | [stack-check.mp4](videos/stack-check.mp4) |
-| UI (end to end) | 7 user journeys driven in Chrome, each with an asserted result | `node scripts/record-ui-test-cases.js` | [videos/ui/](videos/ui/), one video per case |
+| UI (end to end) | 8 user journeys driven in Chrome, each with an asserted result | `node scripts/record-ui-test-cases.js` | [videos/ui/](videos/ui/), one video per case |
 
-All 70 + 33 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
+All 70 + 33 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 8 UI cases pass.
 
 ---
 
@@ -113,11 +113,16 @@ Video: [videos/automated-tests.mp4](videos/automated-tests.mp4) (Pint style chec
 | Test | Checks |
 |---|---|
 | API client: sends the bearer token when signed in, none when signed out | |
+| API client: passes the filters to the summary, and none when there are none | Tiles match the filtered list |
 | API client: on 401 clears the token and shows the sign-in screen; a failed login does not | |
 | API client: shows validation errors from problem+json; sends the Idempotency-Key; handles 204 | |
 | Format: readable labels for statuses; whole-pound prices | |
 | VehicleTable: highlights aging stock and only offers "Log action" for it; emits the vehicle; shows the current action | |
 | FiltersBar: lists models for the chosen make and clears the model when the make changes | |
+| FiltersBar: shows a spinner and disables Apply while loading; no second apply while loading; plain Apply when idle | |
+| Dashboard: dealership picker shows the label then the dropdown on one line when there are several dealerships; switches dealership | |
+| Dashboard: hides the picker for an account with one dealership (or none) and still loads its stock | |
+| Dashboard: unfiltered summary first, filtered summary after Apply; tiles show the filtered figures; changing page does not reload the summary; loading indicator until summary and list are both back | |
 | LoginView: stores the token on success; shows the error and clears the password on failure; shows why the user was signed out | |
 
 ---
@@ -169,17 +174,18 @@ Screenshots: [Grafana dashboard](screenshots/grafana.png), [Jaeger trace](screen
 
 ## 4. UI test cases (end to end)
 
-Each case runs in Chrome against the Docker stack and checks its expected result in the page; the caption bar in the video shows each step and turns green when the check passes. Script: [`scripts/record-ui-test-cases.js`](../scripts/record-ui-test-cases.js).
+Each case runs in Chrome against the app on http://localhost:8080 (the Docker stack, or the development servers) and checks its expected result in the page; the caption bar in the video shows each step and turns green when the check passes. Script: [`scripts/record-ui-test-cases.js`](../scripts/record-ui-test-cases.js).
 
 | ID | Case | Steps | Expected result | Result | Video |
 |---|---|---|---|---|---|
 | UI-01 | Sign in | Open the app; sign in with a wrong password; then with the right one | Wrong password refused with "Email or password is incorrect."; right one opens the dashboard | Pass | [UI-01](videos/ui/UI-01-sign-in.mp4) |
 | UI-02 | Manager with one dealership sees no picker | Sign in as the Riverside manager | Dealership picker is hidden; Riverside stock is shown | Pass | [UI-02](videos/ui/UI-02-manager-sees-own-dealership.mp4) |
-| UI-03 | Filter by make, model and age | Make = Ford; then a Ford model; then clear and set minimum age 120 days | Only Fords; only that model; only vehicles of 120 days or more | Pass | [UI-03](videos/ui/UI-03-filter-make-model-age.mp4) |
+| UI-03 | Filter by make, model and age | Make = Ford; then a Ford model; then clear and set minimum age 120 days | Only Fords, and the "Vehicles in stock" tile drops to the same count as the list; only that model; only vehicles of 120 days or more, with tiles and list counting the same vehicles | Pass | [UI-03](videos/ui/UI-03-filter-make-model-age.mp4) |
 | UI-04 | Aging stock highlighted | Read the aging tile; tick "Aging stock only" | Tile shows the aging count; every row listed has the Aging badge and more than 90 days | Pass | [UI-04](videos/ui/UI-04-aging-stock-highlighted.mp4) |
 | UI-05 | Log an action and keep it | "Log action" on the oldest vehicle; choose "Send to auction" with a note; save; reload; reopen | Row shows the new current action; after reload the history lists it with the manager's email and the note | Pass | [UI-05](videos/ui/UI-05-log-action-persisted.mp4) |
 | UI-06 | Group admin switches dealership | Sign in as the group admin; switch dealership | Both dealerships listed; tiles and list reload for the other one | Pass | [UI-06](videos/ui/UI-06-group-admin-switches-dealership.mp4) |
 | UI-07 | Log out | Click "Log out"; reload | Back on the sign-in screen and still signed out after reload | Pass | [UI-07](videos/ui/UI-07-logout.mp4) |
+| UI-08 | Auto-refresh | Choose Auto-refresh 5s; another user logs an action through the API; wait without reloading | "Aging, no action yet" drops by one and the "Updated" time changes on its own | Pass | [UI-08](videos/ui/UI-08-auto-refresh.mp4) |
 
 ### Recording the videos again
 
@@ -191,4 +197,4 @@ node scripts/record-ui-test-cases.js /tmp/ui-videos      # one .webm per case, p
 for f in /tmp/ui-videos/*.webm; do ffmpeg -i "$f" -c:v libx264 -crf 28 -pix_fmt yuv420p "${f%.webm}.mp4"; done
 ```
 
-The terminal videos were recorded with a screen recorder while running the commands in the table at the top.
+The terminal videos were recorded with a screen recorder while running the commands in the table at the top (Pint, PHPUnit on SQLite and on PostgreSQL, Vitest).
