@@ -50,6 +50,30 @@ describe('FiltersBar', () => {
   })
 })
 
+describe('FiltersBar loading state', () => {
+  const props = { facets: [], modelValue: { make: '', model: '', sort: 'age_desc', aging: false } }
+
+  it('shows a spinner and disables Apply while loading', () => {
+    const w = mount(FiltersBar, { props: { ...props, loading: true } })
+    const btn = w.find('[data-test=apply]')
+    expect(btn.attributes('disabled')).toBeDefined()
+    expect(btn.text()).toBe('Applying…')
+    expect(w.find('[data-test=apply-spinner]').exists()).toBe(true)
+  })
+
+  it('does not emit apply again while loading', async () => {
+    const w = mount(FiltersBar, { props: { ...props, loading: true } })
+    await w.find('form').trigger('submit')
+    expect(w.emitted('apply')).toBeUndefined()
+  })
+
+  it('shows a plain Apply button when idle', () => {
+    const w = mount(FiltersBar, { props })
+    expect(w.find('[data-test=apply]').text()).toBe('Apply')
+    expect(w.find('[data-test=apply-spinner]').exists()).toBe(false)
+  })
+})
+
 describe('LoginView', () => {
   beforeEach(() => {
     sessionStorage.clear()

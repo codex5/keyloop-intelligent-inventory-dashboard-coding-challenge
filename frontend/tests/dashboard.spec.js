@@ -95,4 +95,17 @@ describe('DashboardView summary tiles', () => {
     expect(api.summary.mock.calls.length).toBe(calls)
     expect(api.vehicles).toHaveBeenLastCalledWith(1, expect.objectContaining({ page: 2 }))
   })
+
+  it('shows the loading indicator until both the summary and the list are back', async () => {
+    const w = await mountWith([{ id: 1, name: 'Riverside Auto Group' }])
+    let finish
+    api.vehicles.mockReturnValueOnce(new Promise((r) => { finish = r }))
+    await w.find('form.filters').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test=apply-spinner]').exists()).toBe(true)
+    expect(w.find('[data-test=apply]').attributes('disabled')).toBeDefined()
+    finish({ items: [], total: 0, page: 1, page_size: 15 })
+    await flushPromises()
+    expect(w.find('[data-test=apply-spinner]').exists()).toBe(false)
+  })
 })

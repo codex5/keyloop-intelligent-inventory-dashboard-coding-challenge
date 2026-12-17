@@ -5,12 +5,12 @@ How this stack is tested, every test case, and a screen recording of each run. A
 | Level | What | How to run | Recording |
 |---|---|---|---|
 | Unit + feature (backend) | 70 PHPUnit tests: aging rules, inventory API, actions API, login and access, DMS import, metrics and tracing | `cd backend && php artisan test` | [automated-tests.mp4](videos/automated-tests.mp4) |
-| Component (frontend) | 24 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
+| Component (frontend) | 28 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
 | API (black box) | 15 cURL test cases against the running stack | `./scripts/curl-examples.sh` | [api-test-cases.mp4](videos/api-test-cases.mp4) |
 | Stack (every Docker node) | 12 checks: web, load balancer over 2 API replicas, synchronous replica, Redis, DMS import, Prometheus, Grafana, Jaeger | `./scripts/check-stack.sh` | [stack-check.mp4](videos/stack-check.mp4) |
 | UI (end to end) | 7 user journeys driven in Chrome, each with an asserted result | `node scripts/record-ui-test-cases.js` | [videos/ui/](videos/ui/), one video per case |
 
-All 70 + 24 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
+All 70 + 28 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
 
 ---
 

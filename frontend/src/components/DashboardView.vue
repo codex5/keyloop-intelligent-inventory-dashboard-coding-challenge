@@ -21,6 +21,7 @@ const page = ref(1)
 const result = ref({ items: [], total: 0, page: 1, page_size: PAGE_SIZE })
 const error = ref('')
 const selected = ref(null)
+const applying = ref(false)
 
 // The filters alone: the summary tiles use these, so they match the filtered list.
 function filterParams() {
@@ -66,9 +67,14 @@ onMounted(async () => {
 })
 watch(dealershipId, (id) => id && loadDealership())
 
-function apply() {
+async function apply() {
   page.value = 1
-  return Promise.all([loadSummary(), loadVehicles()])
+  applying.value = true
+  try {
+    await Promise.all([loadSummary(), loadVehicles()])
+  } finally {
+    applying.value = false
+  }
 }
 function go(delta) {
   page.value += delta
@@ -96,7 +102,7 @@ const pages = () => Math.max(1, Math.ceil(result.value.total / result.value.page
     <p v-if="!dealerships.length" class="note">You have no dealerships assigned.</p>
     <template v-else>
       <SummaryTiles v-if="summary" :summary="summary" />
-      <FiltersBar v-model="filters" :facets="facets" @apply="apply" />
+      <FiltersBar v-model="filters" :facets="facets" :loading="applying" @apply="apply" />
       <p v-if="error" class="err">{{ error }}</p>
       <VehicleTable :vehicles="result.items" @log-action="(v) => (selected = v)" />
       <div class="pager">
