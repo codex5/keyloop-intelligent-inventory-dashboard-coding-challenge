@@ -38,9 +38,10 @@ class InventoryController extends Controller
         ));
     }
 
-    public function summary(Request $request, int $dealership): JsonResponse
+    /** Accepts the same filters as the vehicle list, so the tiles match the filtered list. */
+    public function summary(VehicleIndexRequest $request, int $dealership): JsonResponse
     {
-        return response()->json($this->inventory->summary($request->user(), $dealership));
+        return response()->json($this->inventory->summary($request->user(), $dealership, $request->filter()));
     }
 
     public function facets(Request $request, int $dealership): JsonResponse

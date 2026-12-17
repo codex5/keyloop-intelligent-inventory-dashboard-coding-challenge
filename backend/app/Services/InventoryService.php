@@ -68,9 +68,23 @@ class InventoryService
     public function search(User $user, int $dealershipId, VehicleFilter $f, int $page, int $pageSize): LengthAwarePaginator
     {
         $this->requireDealership($user, $dealershipId);
-        $today = Clock::today();
+        $q = $this->filtered($dealershipId, $f)->with('currentAction');
 
-        $q = Vehicle::query()->with('currentAction')->where('dealership_id', $dealershipId);
+        match ($f->sort) {
+            SortOrder::AgeDesc => $q->orderBy('stocked_on')->orderBy('id'),
+            SortOrder::AgeAsc => $q->orderByDesc('stocked_on')->orderByDesc('id'),
+            SortOrder::PriceDesc => $q->orderByDesc('list_price')->orderBy('id'),
+            SortOrder::PriceAsc => $q->orderBy('list_price')->orderBy('id'),
+        };
+
+        return $q->paginate(perPage: $pageSize, page: $page);
+    }
+
+    /** Vehicles of one dealership that match a filter; shared by the list and the summary. */
+    private function filtered(int $dealershipId, VehicleFilter $f): Builder
+    {
+        $today = Clock::today();
+        $q = Vehicle::query()->where('dealership_id', $dealershipId);
 
         if ($f->status !== null) {
             $q->where('status', $f->status);
@@ -99,14 +113,7 @@ class InventoryService
             $q->whereHas('currentAction', fn (Builder $a) => $a->where('status', $f->actionStatus));
         }
 
-        match ($f->sort) {
-            SortOrder::AgeDesc => $q->orderBy('stocked_on')->orderBy('id'),
-            SortOrder::AgeAsc => $q->orderByDesc('stocked_on')->orderByDesc('id'),
-            SortOrder::PriceDesc => $q->orderByDesc('list_price')->orderBy('id'),
-            SortOrder::PriceAsc => $q->orderBy('list_price')->orderBy('id'),
-        };
-
-        return $q->paginate(perPage: $pageSize, page: $page);
+        return $q;
     }
 
     /** @return list<array{make: string, models: list<string>, count: int}> */
@@ -131,15 +138,14 @@ class InventoryService
         return array_values($grouped);
     }
 
-    public function summary(User $user, int $dealershipId): array
+    /** Figures for the dashboard tiles, over the vehicles that match the filter (all unsold by default). */
+    public function summary(User $user, int $dealershipId, VehicleFilter $f = new VehicleFilter): array
     {
         $this->requireDealership($user, $dealershipId);
         $today = Clock::today();
         $cutoff = Aging::agingCutoff($today, $this->threshold)->toDateString();
 
-        $row = Vehicle::query()
-            ->where('dealership_id', $dealershipId)
-            ->where('status', '!=', VehicleStatus::Sold)
+        $row = $this->filtered($dealershipId, $f)
             ->selectRaw(
                 'COUNT(*) AS total, COALESCE(SUM(list_price), 0) AS total_value, '
                 .'COALESCE(SUM(CASE WHEN stocked_on < ? THEN 1 ELSE 0 END), 0) AS aging, '
@@ -150,9 +156,7 @@ class InventoryService
             ->first();
 
         // Current action status across aging vehicles (latest action per vehicle).
-        $byStatus = Vehicle::query()
-            ->where('dealership_id', $dealershipId)
-            ->where('status', '!=', VehicleStatus::Sold)
+        $byStatus = $this->filtered($dealershipId, $f)
             ->whereDate('stocked_on', '<', $cutoff)
             ->with('currentAction')
             ->get(['id'])

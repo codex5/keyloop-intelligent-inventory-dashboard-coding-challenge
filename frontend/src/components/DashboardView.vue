@@ -22,13 +22,18 @@ const result = ref({ items: [], total: 0, page: 1, page_size: PAGE_SIZE })
 const error = ref('')
 const selected = ref(null)
 
-function queryParams() {
-  const q = { page: page.value, page_size: PAGE_SIZE, sort: filters.value.sort }
+// The filters alone: the summary tiles use these, so they match the filtered list.
+function filterParams() {
+  const q = {}
   for (const k of ['make', 'model', 'min_age_days', 'max_age_days', 'action_status']) {
     if (filters.value[k] !== '' && filters.value[k] !== null) q[k] = filters.value[k]
   }
   if (filters.value.aging) q.aging = 'true'
   return q
+}
+
+function queryParams() {
+  return { page: page.value, page_size: PAGE_SIZE, sort: filters.value.sort, ...filterParams() }
 }
 
 async function loadVehicles() {
@@ -41,7 +46,11 @@ async function loadVehicles() {
 }
 
 async function loadSummary() {
-  summary.value = await api.summary(dealershipId.value)
+  try {
+    summary.value = await api.summary(dealershipId.value, filterParams())
+  } catch (e) {
+    error.value = e.message
+  }
 }
 
 async function loadDealership() {
@@ -59,7 +68,7 @@ watch(dealershipId, (id) => id && loadDealership())
 
 function apply() {
   page.value = 1
-  loadVehicles()
+  return Promise.all([loadSummary(), loadVehicles()])
 }
 function go(delta) {
   page.value += delta

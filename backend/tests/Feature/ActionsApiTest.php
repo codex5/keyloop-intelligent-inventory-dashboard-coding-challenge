@@ -113,6 +113,37 @@ class ActionsApiTest extends TestCase
         $this->assertEqualsCanonicalizing(['PROMOTION_PLANNED' => 1, 'NONE' => 1], $s['actions_by_status']);
     }
 
+    public function test_summary_follows_the_same_filters_as_the_vehicle_list(): void
+    {
+        [$a] = $this->dealers();
+        $this->vehicle($a, 10, ['make' => 'Ford', 'list_price' => 10000]);
+        $fordAging = $this->vehicle($a, 150, ['make' => 'Ford', 'list_price' => 20000]);
+        $this->vehicle($a, 200, ['make' => 'Kia', 'list_price' => 30000]);
+        $this->vehicle($a, 300, ['make' => 'Ford', 'list_price' => 99999, 'status' => 'SOLD']); // excluded
+        $this->postAction($a, $fordAging, ['status' => 'SEND_TO_AUCTION']);
+
+        $s = $this->getJson("/api/v1/dealerships/{$a}/summary?make=ford")->assertOk()->json();
+        $this->assertSame(2, $s['total_vehicles']);
+        $this->assertSame(30000, $s['total_stock_value']);
+        $this->assertSame(1, $s['aging_vehicles']);
+        $this->assertSame(20000, $s['aging_stock_value']);
+        $this->assertSame(0, $s['aging_without_action']);
+        $this->assertSame(150, $s['oldest_days_in_stock']);
+        $this->assertEqualsCanonicalizing(['SEND_TO_AUCTION' => 1], $s['actions_by_status']);
+
+        $list = $this->getJson("/api/v1/dealerships/{$a}/vehicles?make=ford&max_age_days=30")->json('total');
+        $s = $this->getJson("/api/v1/dealerships/{$a}/summary?make=ford&max_age_days=30")->json();
+        $this->assertSame($list, $s['total_vehicles']);
+        $this->assertSame(1, $s['total_vehicles']);
+        $this->assertSame(0, $s['aging_vehicles']);
+
+        $s = $this->getJson("/api/v1/dealerships/{$a}/summary?make=nobody")->json();
+        $this->assertSame(0, $s['total_vehicles']);
+        $this->assertNull($s['oldest_days_in_stock']);
+
+        $this->getJson("/api/v1/dealerships/{$a}/summary?min_age_days=-1")->assertStatus(422);
+    }
+
     // -- retry safety (Idempotency-Key) ------------------------------------------------
 
     public function test_retry_with_same_key_does_not_duplicate(): void

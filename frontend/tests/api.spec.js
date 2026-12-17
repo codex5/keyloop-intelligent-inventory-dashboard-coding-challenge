@@ -19,6 +19,14 @@ describe('api client', () => {
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer abc')
   })
 
+  it('passes filters to the summary, and none when there are none', async () => {
+    fetch.mockImplementation(() => respond(200, {}))
+    await api.summary(3, { make: 'Ford', aging: 'true' })
+    await api.summary(3)
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/dealerships/3/summary?make=Ford&aging=true')
+    expect(fetch.mock.calls[1][0]).toBe('/api/v1/dealerships/3/summary')
+  })
+
   it('sends no Authorization header when signed out', async () => {
     fetch.mockReturnValue(respond(200, []))
     await api.dealerships()

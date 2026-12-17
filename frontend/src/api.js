@@ -57,7 +57,10 @@ export const api = {
   logout: () => request('/api/v1/auth/logout', { method: 'POST' }),
   me: () => request('/api/v1/auth/me'),
   dealerships: () => request('/api/v1/dealerships'),
-  summary: (d) => request(`${base(d)}/summary`),
+  summary: (d, params = {}) => {
+    const q = new URLSearchParams(params).toString()
+    return request(`${base(d)}/summary${q ? `?${q}` : ''}`)
+  },
   facets: (d) => request(`${base(d)}/facets`),
   vehicles: (d, params) => request(`${base(d)}/vehicles?${new URLSearchParams(params)}`),
   vehicle: (d, v) => request(`${base(d)}/vehicles/${v}`),

@@ -144,9 +144,9 @@ Sign-in lockout (5 wrong passwords, then 15 minutes) and page sizes (25 by defau
 ## Tests
 
 ```bash
-cd backend && php artisan test          # 69 PHPUnit tests (unit + HTTP feature tests)
+cd backend && php artisan test          # 70 PHPUnit tests (unit + HTTP feature tests)
 cd backend && vendor/bin/pint --test     # code style
-cd frontend && npm test                  # 20 Vitest tests (API client, formatting, components)
+cd frontend && npm test                  # 24 Vitest tests (API client, formatting, components)
 cd frontend && npm run build             # production build
 ```
 
@@ -186,7 +186,7 @@ All under `/api/v1`. Everything except login needs `Authorization: Bearer <token
 | GET | `/dealerships` | Dealerships the signed-in user can see |
 | GET | `/dealerships/{id}/vehicles` | Filterable, sortable, paginated inventory. Query: `make`, `model`, `min_age_days`, `max_age_days`, `aging`, `action_status` (a status, or `NONE` for "no action yet"), `vehicle_status`, `include_sold`, `sort` (`age_desc`, `age_asc`, `price_desc`, `price_asc`), `page`, `page_size` |
 | GET | `/dealerships/{id}/aging-stock` | Aging vehicles only, oldest first (same filters) |
-| GET | `/dealerships/{id}/summary` | Totals, aging count and value, aging vehicles with no action yet, counts by action |
+| GET | `/dealerships/{id}/summary` | Totals, aging count and value, aging vehicles with no action yet, counts by action. Takes the same filters as `/vehicles`, so the tiles match the filtered list |
 | GET | `/dealerships/{id}/facets` | Makes and models in stock, for the filter dropdowns |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}` | One vehicle with its current action |
 | GET | `/dealerships/{id}/vehicles/{vehicle_id}/actions` | Action history, newest first |

@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 vi.mock('../src/api', () => ({
   api: {
     dealerships: vi.fn(),
-    facets: vi.fn().mockResolvedValue([]),
+    facets: vi.fn().mockResolvedValue([{ make: 'Ford', models: ['Focus'], count: 2 }]),
     summary: vi.fn().mockResolvedValue(null),
     vehicles: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 15 }),
   },
@@ -54,5 +54,45 @@ describe('DashboardView dealership picker', () => {
     const w = await mountWith([])
     expect(w.find('[data-test=dealership-picker]').exists()).toBe(false)
     expect(w.text()).toContain('You have no dealerships assigned.')
+  })
+})
+
+describe('DashboardView summary tiles', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('loads the unfiltered summary first, then the filtered one when filters are applied', async () => {
+    const w = await mountWith([{ id: 1, name: 'Riverside Auto Group' }])
+    expect(api.summary).toHaveBeenLastCalledWith(1, {})
+
+    await w.find('[data-test=make]').setValue('Ford')
+    await w.find('[data-test=aging]').setValue(true)
+    await w.find('form.filters').trigger('submit')
+    await flushPromises()
+
+    expect(api.summary).toHaveBeenLastCalledWith(1, { make: 'Ford', aging: 'true' })
+    expect(api.vehicles).toHaveBeenLastCalledWith(1, expect.objectContaining({ make: 'Ford', aging: 'true', page: 1 }))
+  })
+
+  it('shows the filtered figures in the tiles', async () => {
+    api.summary.mockResolvedValueOnce({ total_vehicles: 40, aging_vehicles: 9, aging_without_action: 5, aging_threshold_days: 90 })
+    const w = await mountWith([{ id: 1, name: 'Riverside Auto Group' }])
+    expect(w.find('[data-test=aging-count]').text()).toBe('9')
+
+    api.summary.mockResolvedValueOnce({ total_vehicles: 3, aging_vehicles: 2, aging_without_action: 1, aging_threshold_days: 90 })
+    await w.find('[data-test=make]').setValue('Ford')
+    await w.find('form.filters').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test=aging-count]').text()).toBe('2')
+    expect(w.find('[data-test=no-action-count]').text()).toBe('1')
+  })
+
+  it('does not reload the summary when only the page changes', async () => {
+    api.vehicles.mockResolvedValue({ items: [], total: 40, page: 1, page_size: 15 })
+    const w = await mountWith([{ id: 1, name: 'Riverside Auto Group' }])
+    const calls = api.summary.mock.calls.length
+    await w.findAll('.pager button')[1].trigger('click')
+    await flushPromises()
+    expect(api.summary.mock.calls.length).toBe(calls)
+    expect(api.vehicles).toHaveBeenLastCalledWith(1, expect.objectContaining({ page: 2 }))
   })
 })
