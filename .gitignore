@@ -12,3 +12,8 @@ frontend/dist/
 .vscode/
 .DS_Store
 venv/
+
+# iOS app
+ios/build/
+ios/**/xcuserdata/
+*.xcuserstate

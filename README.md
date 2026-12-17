@@ -6,6 +6,7 @@ A dashboard for dealership managers: a live view of vehicle stock with filters (
 
 * **Backend:** Laravel 13 REST API (PHP 8.3) with PostgreSQL, token login (Sanctum), role-based dealership access.
 * **Frontend:** Vue 3 single-page app (Vite), served by nginx.
+* **iOS app:** native SwiftUI app in [ios/](ios/) that signs in with a bearer token and manages stock through the same API ([below](#ios-app)).
 * **Infrastructure (Docker Compose):** load balancer, two API replicas, PostgreSQL primary with a streaming read replica, Redis, a scheduler that imports stock from a mock dealer management system (DMS), and Prometheus, Grafana and Jaeger for metrics and traces.
 * **Design:** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): architecture, data flow, technology choices, observability, assumptions.
 * **Test cases and videos:** [docs/TEST_CASES.md](docs/TEST_CASES.md) lists every test case with a screen recording of each run ([docs/videos/](docs/videos/)).
@@ -141,6 +142,47 @@ Set in `backend/.env` or as container environment variables (see [docker-compose
 
 Sign-in lockout (5 wrong passwords, then 15 minutes) and page sizes (25 by default, 100 at most) are in [backend/config/inventory.php](backend/config/inventory.php).
 
+## iOS app
+
+A native iPhone and iPad app (SwiftUI, iOS 18+) in [ios/](ios/). It uses the same REST API as the web app:
+
+* **Sign in** with email and password (`POST /api/v1/auth/login`). The bearer token is kept in the Keychain, checked with `GET /auth/me` at launch, and revoked on the server when you sign out. Any 401 (token expired or revoked) returns to the sign-in screen. One-tap buttons for the demo users.
+* **Overview:** the dashboard tiles (vehicles, stock value, aging vehicles and value, aging without action, oldest vehicle), a chart of actions on aging stock and a chart of stock by make. Group admins switch dealership from the toolbar.
+* **Vehicles** and **Aging stock:** paged lists with the web app's filters (make, model, days in stock, aging only, current action, sort), pull to refresh and the filtered totals.
+* **Vehicle detail:** details, the current action and the action history; **Log action** on an aging vehicle (status and note), sent with an `Idempotency-Key` so a retry never logs it twice.
+
+### Run it on the iOS Simulator
+
+Requires a Mac with Xcode 16 or later. Start the API first (`docker compose up --build`); the app talks to the load balancer at `http://localhost:8088`.
+
+```bash
+open ios/SmartInventory.xcodeproj
+```
+
+In Xcode pick the **SmartInventory** scheme and an iPhone simulator, then press Run (⌘R). Sign in with one of the demo users, for example **Group admin**.
+
+From the command line instead:
+
+```bash
+cd ios
+xcodebuild -project SmartInventory.xcodeproj -scheme SmartInventory \
+  -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build build
+xcrun simctl boot 'iPhone 17' 2>/dev/null; open -a Simulator
+xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/SmartInventory.app
+xcrun simctl launch booted com.example.smartinventory.app
+```
+
+Use any simulator name that `xcrun simctl list devices available` shows. Unit tests (JSON decoding, error messages, filter query strings):
+
+```bash
+cd ios && xcodebuild test -project SmartInventory.xcodeproj -scheme SmartInventory \
+  -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+**Another API address.** The sign-in screen has a **Server** field (default `http://localhost:8088`). The simulator shares the Mac's network, so `localhost` works there. On a real iPhone, enter the Mac's local address, for example `http://192.168.1.20:8088`, and run it from Xcode with your own signing team. Plain HTTP is allowed only for local addresses (`NSAllowsLocalNetworking`); any other server needs HTTPS.
+
+The Xcode project is generated from [ios/project.yml](ios/project.yml) with [XcodeGen](https://github.com/yonaskolb/XcodeGen). After adding or removing files, run `cd ios && xcodegen generate`.
+
 ## Tests
 
 ```bash
@@ -148,6 +190,8 @@ cd backend && php artisan test          # 70 PHPUnit tests (unit + HTTP feature 
 cd backend && vendor/bin/pint --test     # code style
 cd frontend && npm test                  # 34 Vitest tests (API client, formatting, components)
 cd frontend && npm run build             # production build
+cd ios && xcodebuild test -project SmartInventory.xcodeproj -scheme SmartInventory \
+  -destination 'platform=iOS Simulator,name=iPhone 17'   # 6 iOS unit tests
 ```
 
 The PHPUnit suite uses in-memory SQLite by default. It also passes against PostgreSQL, for example against the Docker database:
@@ -228,6 +272,12 @@ frontend/                       Vue app
   src/components/                 LoginView, DashboardView, SummaryTiles, FiltersBar, VehicleTable, ActionDialog
   tests/                          Vitest
   Dockerfile, nginx.conf          Build, then serve with nginx and pass the API to the load balancer
+ios/                            Native iOS app (SwiftUI)
+  project.yml                     XcodeGen spec; SmartInventory.xcodeproj is generated from it
+  SmartInventory/Networking/      API client (bearer token, problem+json errors) and session (Keychain)
+  SmartInventory/Models/          API types, filters, formatting
+  SmartInventory/Views/           Sign-in, overview, vehicle lists, filters, vehicle detail, log action, account
+  SmartInventoryTests/            XCTest unit tests
 dms-mock/index.php              Mock dealer management system (stock feed)
 docker/
   lb/nginx.conf                   Load balancer
