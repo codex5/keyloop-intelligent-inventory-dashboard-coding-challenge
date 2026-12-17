@@ -13,6 +13,8 @@ A dashboard for dealership managers: a live view of vehicle stock with filters (
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
+![What docker compose up runs](docs/diagrams/02-docker-compose-topology.svg)
+
 ---
 
 ## Quick start with Docker (recommended)
