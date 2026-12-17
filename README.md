@@ -40,7 +40,7 @@ This starts the whole system, every node of the architecture in [docs/SYSTEM_DES
 | `dms` | http://localhost:8090/dealers/1/stock | Mock dealer management system: a stock feed where vehicles arrive and sell over time |
 | `prometheus` | http://localhost:9090 | Scrapes `/metrics`: request rate, errors, latency, logins, actions, aging stock, DMS imports |
 | `grafana` | http://localhost:3300 | "Smart Inventory" dashboard (no login needed locally) |
-| `jaeger` | http://localhost:16686 | Traces: one span per request with a child span per SQL query, labelled primary or replica |
+| `jaeger` | http://localhost:16686 | Traces: one span per request with a child span per SQL query, labelled primary or replica. Light/dark theme button at the top right |
 
 Demo data is 2 dealerships, 120 vehicles (some with actions already logged) and 3 demo users; vehicles from the DMS are added every few minutes. Restarting keeps your data: demo data is never loaded twice. To start again from scratch:
 
