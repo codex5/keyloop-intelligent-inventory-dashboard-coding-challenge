@@ -146,7 +146,7 @@ Sign-in lockout (5 wrong passwords, then 15 minutes) and page sizes (25 by defau
 ```bash
 cd backend && php artisan test          # 70 PHPUnit tests (unit + HTTP feature tests)
 cd backend && vendor/bin/pint --test     # code style
-cd frontend && npm test                  # 33 Vitest tests (API client, formatting, components)
+cd frontend && npm test                  # 34 Vitest tests (API client, formatting, components)
 cd frontend && npm run build             # production build
 ```
 

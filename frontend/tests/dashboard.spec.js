@@ -182,4 +182,22 @@ describe('DashboardView auto-refresh', () => {
     expect(api.summary.mock.calls.length).toBe(before)
     hidden.mockRestore()
   })
+
+  it('updates the make counts in the dropdown together with the tiles', async () => {
+    api.facets.mockResolvedValueOnce([{ make: 'Skoda', models: ['Fabia'], count: 56 }])
+    const w = await mountWith(one)
+    const makeOptions = () => w.findAll('[data-test=make] option').map((o) => o.text())
+    expect(makeOptions()).toContain('Skoda (56)')
+
+    api.facets.mockResolvedValueOnce([{ make: 'Skoda', models: ['Fabia'], count: 57 }])
+    await w.find('[data-test=refresh]').setValue('5')
+    vi.advanceTimersByTime(5000)
+    await flushPromises()
+    expect(makeOptions()).toContain('Skoda (57)')
+
+    api.facets.mockResolvedValueOnce([{ make: 'Skoda', models: ['Fabia'], count: 58 }])
+    await w.find('form.filters').trigger('submit')
+    await flushPromises()
+    expect(makeOptions()).toContain('Skoda (58)')
+  })
 })

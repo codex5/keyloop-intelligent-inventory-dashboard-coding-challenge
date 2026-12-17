@@ -73,8 +73,17 @@ async function loadSummary() {
   }
 }
 
+// Make/model counts in the filter bar; reloaded with the tiles so the numbers agree.
+async function loadFacets() {
+  try {
+    facets.value = await api.facets(dealershipId.value)
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
 async function reload() {
-  await Promise.all([loadSummary(), loadVehicles()])
+  await Promise.all([loadFacets(), loadSummary(), loadVehicles()])
   lastUpdated.value = new Date()
 }
 
@@ -82,7 +91,6 @@ async function loadDealership() {
   filters.value = blankFilters()
   applied.value = blankFilters()
   page.value = 1
-  facets.value = await api.facets(dealershipId.value)
   await reload()
 }
 
