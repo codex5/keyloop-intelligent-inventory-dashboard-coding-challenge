@@ -73,12 +73,10 @@ const cases = [
     const who = await page.$eval(S.who, e => e.textContent.trim());
     await caption(page, T, `Signed in: dashboard loads, header shows "${who}"`, true); await sleep(2500);
   }],
-  ['UI-02', 'A manager sees only their own dealership', async (page, T) => {
+  ['UI-02', 'A manager with one dealership sees no dealership picker', async (page, T) => {
     await login(page, 'manager@riverside.example', T);
-    await point(page, S.dealer);
-    const opts = await page.$$eval(S.dealer + ' option', o => o.map(x => x.textContent.trim()));
-    expect(opts.length === 1 && /Riverside/.test(opts[0]), 'only Riverside listed');
-    await caption(page, T, `Dealership list contains only: ${opts.join(', ')}`, true); await sleep(2800);
+    expect(!(await page.$(S.dealer)), 'dealership picker hidden for a single dealership');
+    await caption(page, T, 'Only one dealership assigned, so the dealership picker is hidden', true); await sleep(2800);
   }],
   ['UI-03', 'Inventory can be filtered by make, model and age', async (page, T) => {
     await login(page, 'manager@northside.example', T);

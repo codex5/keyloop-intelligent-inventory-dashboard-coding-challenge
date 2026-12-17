@@ -75,7 +75,7 @@ const pages = () => Math.max(1, Math.ceil(result.value.total / result.value.page
 <template>
   <header>
     <h1>Smart Inventory</h1>
-    <label>Dealership
+    <label v-if="dealerships.length > 1" class="dealer-picker" data-test="dealership-picker">Dealership
       <select v-model.number="dealershipId" data-test="dealership">
         <option v-for="d in dealerships" :key="d.id" :value="d.id">{{ d.name }}</option>
       </select>
@@ -101,5 +101,6 @@ const pages = () => Math.max(1, Math.ceil(result.value.total / result.value.page
 </template>
 
 <style scoped>
+.dealer-picker { flex-direction:row; align-items:center; gap:8px; font-size:14px; }
 .pager { display:flex; gap:8px; align-items:center; margin-top:10px; }
 </style>

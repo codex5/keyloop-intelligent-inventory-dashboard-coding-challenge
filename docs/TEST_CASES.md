@@ -5,12 +5,12 @@ How this stack is tested, every test case, and a screen recording of each run. A
 | Level | What | How to run | Recording |
 |---|---|---|---|
 | Unit + feature (backend) | 69 PHPUnit tests: aging rules, inventory API, actions API, login and access, DMS import, metrics and tracing | `cd backend && php artisan test` | [automated-tests.mp4](videos/automated-tests.mp4) |
-| Component (frontend) | 16 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
+| Component (frontend) | 20 Vitest tests: API client, formatting, Vue components | `cd frontend && npm test` | same video |
 | API (black box) | 15 cURL test cases against the running stack | `./scripts/curl-examples.sh` | [api-test-cases.mp4](videos/api-test-cases.mp4) |
 | Stack (every Docker node) | 12 checks: web, load balancer over 2 API replicas, synchronous replica, Redis, DMS import, Prometheus, Grafana, Jaeger | `./scripts/check-stack.sh` | [stack-check.mp4](videos/stack-check.mp4) |
 | UI (end to end) | 7 user journeys driven in Chrome, each with an asserted result | `node scripts/record-ui-test-cases.js` | [videos/ui/](videos/ui/), one video per case |
 
-All 69 + 16 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
+All 69 + 20 automated tests pass on SQLite and on PostgreSQL, the 15 API cases return the expected status codes, every stack check passes, and all 7 UI cases pass.
 
 ---
 
@@ -172,7 +172,7 @@ Each case runs in Chrome against the Docker stack and checks its expected result
 | ID | Case | Steps | Expected result | Result | Video |
 |---|---|---|---|---|---|
 | UI-01 | Sign in | Open the app; sign in with a wrong password; then with the right one | Wrong password refused with "Email or password is incorrect."; right one opens the dashboard | Pass | [UI-01](videos/ui/UI-01-sign-in.mp4) |
-| UI-02 | Manager sees only their dealership | Sign in as the Riverside manager; open the dealership list | Only "Riverside Auto Group" | Pass | [UI-02](videos/ui/UI-02-manager-sees-own-dealership.mp4) |
+| UI-02 | Manager with one dealership sees no picker | Sign in as the Riverside manager | Dealership picker is hidden; Riverside stock is shown | Pass | [UI-02](videos/ui/UI-02-manager-sees-own-dealership.mp4) |
 | UI-03 | Filter by make, model and age | Make = Ford; then a Ford model; then clear and set minimum age 120 days | Only Fords; only that model; only vehicles of 120 days or more | Pass | [UI-03](videos/ui/UI-03-filter-make-model-age.mp4) |
 | UI-04 | Aging stock highlighted | Read the aging tile; tick "Aging stock only" | Tile shows the aging count; every row listed has the Aging badge and more than 90 days | Pass | [UI-04](videos/ui/UI-04-aging-stock-highlighted.mp4) |
 | UI-05 | Log an action and keep it | "Log action" on the oldest vehicle; choose "Send to auction" with a note; save; reload; reopen | Row shows the new current action; after reload the history lists it with the manager's email and the note | Pass | [UI-05](videos/ui/UI-05-log-action-persisted.mp4) |
