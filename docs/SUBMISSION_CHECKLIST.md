@@ -40,7 +40,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker t
 | Test evidence | Screen recordings of every test run in [`videos/`](videos/) | Done |
 | One-command local run | `docker compose up --build` (12 containers: web, load balancer, 2 API replicas, PostgreSQL primary and replica, Redis, scheduler, mock DMS, Prometheus, Grafana, Jaeger) | Done |
 | AI Collaboration Narrative | README, last section, written by the candidate | Done |
-| Video walkthrough (5-10 minutes) | Recorded by the candidate and submitted with the assessment; plan in [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) | Done |
+| Video walkthrough (5-10 minutes) | [https://youtu.be/lKCdRM1uLco](https://youtu.be/lKCdRM1uLco); plan in [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) | Done |
 
 ## Before you submit
 

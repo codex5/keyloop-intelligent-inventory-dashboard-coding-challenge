@@ -10,6 +10,7 @@ A dashboard for dealership managers: a live view of vehicle stock with filters (
 * **Infrastructure (Docker Compose):** load balancer, two API replicas, PostgreSQL primary with a streaming read replica, Redis, a scheduler that imports stock from a mock dealer management system (DMS), and Prometheus, Grafana and Jaeger for metrics and traces.
 * **Design:** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md): architecture, data flow, technology choices, observability, assumptions.
 * **Test cases and videos:** [docs/TEST_CASES.md](docs/TEST_CASES.md) lists every test case with a screen recording of each run ([docs/videos/](docs/videos/)).
+* **Submission video:** [https://youtu.be/lKCdRM1uLco](https://youtu.be/lKCdRM1uLco) (walkthrough of the design, implementation, AI collaboration and a demo).
 * **Requirement map:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) shows where each part of the brief is met. Video plan: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md).
 
 ![Dashboard](docs/screenshots/dashboard.png)
