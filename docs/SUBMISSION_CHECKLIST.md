@@ -25,7 +25,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker t
 | Log and persist an action per aging vehicle | `POST .../actions`, history, "Log action" dialog; `tests/Feature/ActionsApiTest.php` | Done |
 | RESTful API | `backend/routes/api.php`; table in the README | Done |
 | Persistent database | PostgreSQL in Docker (SQLite for local development), schema via migrations | Done |
-| Client side | Full Vue 3 app in `frontend/`, plus cURL examples in the README | Done |
+| Client side | Full Vue 3 app in `frontend/`, a native iOS app (SwiftUI) in `ios/` on the same API, plus cURL examples in the README | Done |
 | Build for the future: scalability | Load balancer over 2 stateless API replicas (scalable with `--scale api=N`), reads on a PostgreSQL replica, Redis, paginated dealership-scoped indexed queries; design doc sections 2.2 and 6 | Done |
 | Build for the future: reliability | Health checks, synchronous replication, one-off migration job, idempotent action logging and DMS import, container start-up order | Done |
 | Build for the future: maintainability | Layered code, validation and response shapes in one place, Pint, CI | Done |
@@ -39,12 +39,13 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker t
 | Tests | 70 PHPUnit tests (pass on SQLite and PostgreSQL), 34 Vitest tests, 15 API cases, 12 stack checks, 8 UI cases: [TEST_CASES.md](TEST_CASES.md) | Done |
 | Test evidence | Screen recordings of every test run in [`videos/`](videos/) | Done |
 | One-command local run | `docker compose up --build` (12 containers: web, load balancer, 2 API replicas, PostgreSQL primary and replica, Redis, scheduler, mock DMS, Prometheus, Grafana, Jaeger) | Done |
-| AI Collaboration Narrative | README, last section (draft) | **You:** rewrite in your own words |
-| Video walkthrough (5-10 minutes) | Plan: [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md); the test recordings can be reused | **You:** record it |
+| AI Collaboration Narrative | README, last section, written by the candidate | Done |
+| Video walkthrough (5-10 minutes) | Recorded by the candidate and submitted with the assessment; plan in [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) | Done |
 
 ## Before you submit
 
-- [ ] Rewrite the AI Collaboration Narrative (README) and design doc section 9 as your own account.
+- [x] Rewrite the AI Collaboration Narrative (README) as your own account.
+- [ ] Rewrite design doc section 9 (GenAI in the design phase) as your own account; it is still the draft.
 - [ ] Push the `master` branch to GitHub and check the CI workflow passes (Actions tab).
 - [ ] Run through the demo once from a clean start: `docker compose down -v && docker compose up --build`.
-- [ ] Record the video (see the script).
+- [x] Record the video (see the script).

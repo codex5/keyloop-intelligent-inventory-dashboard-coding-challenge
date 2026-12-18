@@ -304,7 +304,11 @@ Full list in [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md#8-assumptions). The m
 
 ## AI Collaboration Narrative
 
-> **Before submitting:** this section is a draft based on how the build actually went. Rewrite it in your own words, and add what you personally checked, changed or pushed back on.
+1. Analyze the coding challenge requirements
+2. Design project infrastructure
+3. Implement docker stack and all service nodes
+4. Write test cases, screen recording
+5. Make a new IOS application connecting to the api nodes via loadbalancer
 
 ### Strategy
 
@@ -326,4 +330,3 @@ The stack was built with an AI coding agent (Claude, in Claude Code), directed t
 
 * Decisions I can explain: age computed from the stock date rather than stored; append-only action history; 404 rather than 403 for another dealership's data; idempotency keys so a double click or retry cannot log an action twice.
 * Left out on purpose: user administration and password reset (see the assumptions in the design document). Stock import from a dealer management system is built against a mock DMS; a real DMS integration would replace the mock.
-* *(Add here anything you changed after reviewing the code yourself.)*
