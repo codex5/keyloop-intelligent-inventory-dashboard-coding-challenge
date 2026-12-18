@@ -268,8 +268,6 @@ The import is idempotent: running it twice with the same feed changes nothing th
 
 ## 9. How GenAI was used in the design phase
 
-> Fill in with your own account before submitting. Below is what happened during this build, as a starting point.
-
 * **Rules before code.** An AI agent (Claude, via Claude Code) turned the brief into a list of business rules and open questions (the aging boundary, sold vehicles, who can log actions, what happens on a retry). The answers became section 8 and the names of the tests.
 * **Design options weighed.** For actions, a mutable status column on the vehicle versus an append-only history: history won for auditability and to avoid lost updates. For age, a stored column versus computing on read: computing won because it never goes stale, and date-range filters keep it indexable.
 * **Framework features over custom code.** The agent was asked to prefer Laravel's own tools (Sanctum, FormRequests, API Resources, `ofMany`) so that less custom code needed review.

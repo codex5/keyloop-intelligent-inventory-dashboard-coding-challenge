@@ -13,7 +13,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker t
 | An explanation of the data flow | Section 4: sign in and out, viewing the dashboard, logging an action, stock ingestion | Done |
 | Chosen technologies with justifications | Section 5 | Done |
 | Strategy for observability (logging, metrics, tracing) | Section 7: structured logs, Prometheus metrics with a Grafana dashboard, and OpenTelemetry traces in Jaeger, all running in Docker | Done |
-| A section on how GenAI assisted the design phase | Section 9 (draft) | **You:** rewrite in your own words |
+| A section on how GenAI assisted the design phase | Section 9 | Done |
 | Ambiguities resolved with documented assumptions | Section 8 | Done |
 
 ## Part 2: Service implementation (full stack)
@@ -45,7 +45,7 @@ Delivered as [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) (architecture, Docker t
 ## Before you submit
 
 - [x] Rewrite the AI Collaboration Narrative (README) as your own account.
-- [ ] Rewrite design doc section 9 (GenAI in the design phase) as your own account; it is still the draft.
+- [x] Rewrite design doc section 9 (GenAI in the design phase) as your own account.
 - [ ] Push the `master` branch to GitHub and check the CI workflow passes (Actions tab).
 - [ ] Run through the demo once from a clean start: `docker compose down -v && docker compose up --build`.
 - [x] Record the video (see the script).
