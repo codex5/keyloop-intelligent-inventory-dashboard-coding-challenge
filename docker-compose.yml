@@ -128,8 +128,11 @@ services:
         condition: service_completed_successfully
       dms:
         condition: service_started
-    healthcheck:
-      disable: true
+    healthcheck:   # the image's own check expects PHP-FPM + nginx, which this service doesn't run
+      test: ["CMD", "pgrep", "-f", "artisan schedule:work"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # Mock dealer management system (the stock system of record in production).
   dms:
@@ -141,8 +144,11 @@ services:
       ARRIVAL_MINUTES: "2"
     ports:
       - "${DMS_PORT:-8090}:8090"
-    healthcheck:
-      disable: true
+    healthcheck:   # the image's own check expects PHP-FPM + nginx, which this service doesn't run
+      test: ["CMD", "curl", "-fsS", "http://localhost:8090/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   lb:
     image: nginx:1.29-alpine
