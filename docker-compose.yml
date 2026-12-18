@@ -109,7 +109,7 @@ services:
       jaeger:
         condition: service_started
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health/ready"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -145,7 +145,7 @@ services:
     ports:
       - "${DMS_PORT:-8090}:8090"
     healthcheck:   # the image's own check expects PHP-FPM + nginx, which this service doesn't run
-      test: ["CMD", "curl", "-fsS", "http://localhost:8090/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/health"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -160,7 +160,7 @@ services:
     ports:
       - "${LB_PORT:-8088}:80"     # the API behind the load balancer
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/lb/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/lb/health"]
       interval: 5s
       timeout: 3s
       retries: 20
